@@ -41,10 +41,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The commit alone is enough: the version is set below rather than taken
+      # from git describe, and the scripts only ask git for this commit's hash
+      # and date.
       - uses: actions/checkout@v7
-        with:
-          # build.sh stamps the version from git describe, which needs the tags.
-          fetch-depth: 0
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
