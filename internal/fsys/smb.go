@@ -40,8 +40,8 @@ func resolveSMB(r config.Remote) (*Resolved, error) {
 	if r.Port != 0 {
 		res.record("port", strconv.Itoa(r.Port), SourceYAML)
 	} else {
-		res.Port = 445
-		res.record("port", "445", SourceDefault)
+		res.Port = config.ProtocolSMB.DefaultPort()
+		res.record("port", strconv.Itoa(res.Port), SourceDefault)
 	}
 	if r.User != "" {
 		res.record("user", r.User, SourceYAML)

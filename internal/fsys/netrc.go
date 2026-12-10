@@ -100,14 +100,22 @@ func parseNetrc(r io.Reader) ([]netrcEntry, error) {
 }
 
 // lookupNetrc returns the entry for host, falling back to the default entry.
-func lookupNetrc(entries []netrcEntry, host string) (netrcEntry, string, bool) {
+//
+// When the user is already known, only an entry for that login is taken, or one
+// that names no login at all, as curl does. A netrc commonly lists several
+// accounts on one server, and the first entry for the host would otherwise
+// hand its password to whichever user the job named.
+func lookupNetrc(entries []netrcEntry, host, login string) (netrcEntry, string, bool) {
+	forLogin := func(e netrcEntry) bool {
+		return login == "" || e.login == "" || e.login == login
+	}
 	for _, e := range entries {
-		if !e.isDefault && strings.EqualFold(e.machine, host) {
+		if !e.isDefault && strings.EqualFold(e.machine, host) && forLogin(e) {
 			return e, "machine", true
 		}
 	}
 	for _, e := range entries {
-		if e.isDefault {
+		if e.isDefault && forLogin(e) {
 			return e, "default", true
 		}
 	}
@@ -173,8 +181,8 @@ func resolveFTP(r config.Remote) (*Resolved, error) {
 	if r.Port != 0 {
 		res.record("port", strconv.Itoa(r.Port), SourceYAML)
 	} else {
-		res.Port = 21
-		res.record("port", "21", SourceDefault)
+		res.Port = config.ProtocolFTP.DefaultPort()
+		res.record("port", strconv.Itoa(res.Port), SourceDefault)
 	}
 	if r.User != "" {
 		res.record("user", r.User, SourceYAML)
@@ -209,7 +217,7 @@ func resolveFTP(r config.Remote) (*Resolved, error) {
 	if err != nil {
 		return nil, i18n.Errorf("parse netrc %s: %w", path, err)
 	}
-	entry, kind, ok := lookupNetrc(entries, r.Host)
+	entry, kind, ok := lookupNetrc(entries, r.Host, res.User)
 	if !ok {
 		return res, nil
 	}

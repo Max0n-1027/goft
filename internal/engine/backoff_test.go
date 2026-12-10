@@ -48,3 +48,20 @@ func TestCycleWaitReturnsToNormalAfterASuccess(t *testing.T) {
 		t.Errorf("cycleWait(0) = %v, want the interval restored", got)
 	}
 }
+
+func TestRateIsWhatTheFileMovedAt(t *testing.T) {
+	for _, tc := range []struct {
+		r    Result
+		want float64
+	}{
+		{Result{Bytes: 4 << 20, Elapsed: 2 * time.Second}, 2},
+		{Result{Bytes: 1 << 19, Elapsed: time.Second}, 0.5},
+		// A file handled in no measurable time has no rate rather than an
+		// infinite one.
+		{Result{Bytes: 1 << 20}, 0},
+	} {
+		if got := tc.r.RateMiBs(); got != tc.want {
+			t.Errorf("RateMiBs(%d bytes in %v) = %v, want %v", tc.r.Bytes, tc.r.Elapsed, got, tc.want)
+		}
+	}
+}

@@ -67,7 +67,10 @@ type Result struct {
 	// [Summary] counts only the bytes that did move, so the two differ after a
 	// failure and are meant to.
 	Bytes int64
-	// Elapsed covers the whole handling of the file, retries included.
+	// Elapsed covers the attempt that settled the outcome, from deciding what
+	// to do about the file to its post-transfer action. Earlier attempts and
+	// the pauses between them are left out, so that the rate worked out from
+	// it is the rate the file actually moved at.
 	Elapsed time.Duration
 	// Outcome is what happened, and Reason why, when a file was skipped.
 	Outcome Outcome
@@ -101,6 +104,16 @@ func (r Result) sourceGone() bool {
 		return false
 	}
 	return r.Outcome == Success || (r.Outcome == Skipped && r.Reason == ReasonIdentical)
+}
+
+// RateMiBs is how fast the file moved, in MiB/s. It means something only for a
+// file that was sent: a skip's bytes are the size of a file that stayed put,
+// and its time is how long deciding took.
+func (r Result) RateMiBs() float64 {
+	if r.Elapsed <= 0 {
+		return 0
+	}
+	return float64(r.Bytes) / (1 << 20) / r.Elapsed.Seconds()
 }
 
 // Level is the severity this result is reported at. Both the JSON log and the

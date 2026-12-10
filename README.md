@@ -111,7 +111,9 @@ Nothing needs to be written in plain text:
   with `ssh-add` needs no passphrase anywhere in the job. See
   [Authenticating with ssh-agent](docs/ssh-agent.md).
 - **ftp** fills in `user` and `password` from `~/.netrc`, or
-  `%USERPROFILE%\.netrc` on Windows.
+  `%USERPROFILE%\.netrc` on Windows. When the job sets `user`, only an entry
+  with that `login`, or one with no `login` at all, gives the password, so a
+  netrc may list several accounts on one server.
 - **smb** has no file of its own; give it `user`, `password` and `share`.
 - On **Windows**, a generic Credential Manager entry registered for goft fills
   in `user` and `password` for any protocol, including ftp. The entry is named

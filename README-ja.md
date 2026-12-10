@@ -76,7 +76,7 @@ jobs:
 
 - 値の中の `${VAR}` は環境変数から展開されます。設定されていない変数は空文字にせずエラーにするので、export し忘れは後でログイン失敗として現れるのではなく、起動時に止まります。認識するのは `${...}` の形だけです。単独の `$` は普通の文字として扱うのでパスワードに含めても構いません。コメントの中の変数は無視します
 - **sftp** は書かなかった項目を `~/.ssh/config` から補います（`HostName`、`Port`、`User`、`IdentityFile`、`UserKnownHostsFile`、`IdentityAgent`）。また `ssh` と同じように ssh-agent から鍵を受け取るので、`ssh-add` で読み込んだ鍵ならジョブのどこにもパスフレーズを書く必要がありません。[ssh-agent で認証する](docs/ssh-agent-ja.md) を参照してください
-- **ftp** は `user` と `password` を `~/.netrc`（Windows は `%USERPROFILE%\.netrc`）から補います
+- **ftp** は `user` と `password` を `~/.netrc`（Windows は `%USERPROFILE%\.netrc`）から補います。ジョブで `user` を指定した場合は、その `login` のエントリか `login` のないエントリからだけパスワードを取るため、1 台のサーバーの複数アカウントを netrc に並べて書けます
 - **smb** には専用のファイルがありません。`user`、`password`、`share` を設定に書いてください
 - **Windows** では、goft 用に登録した汎用資格情報から `user` と `password` を補えます（ftp を含め、プロトコルを問いません）。エントリ名は `goft:<protocol>://<host>` なので、同じホストでもプロトコルごとに別の資格情報を持てます:
 

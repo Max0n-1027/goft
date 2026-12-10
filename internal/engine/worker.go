@@ -115,7 +115,7 @@ func (e *Engine) transfer(ctx context.Context, c *conn, t target, idx *destIndex
 		// as far as the source is concerned. The digests that settled it are
 		// recorded, because "not sent" needs its evidence as much as "sent".
 		res.SrcHash, res.DstHash, res.Hashed = cmp.SrcHash, cmp.DstHash, cmp.Hashed
-		if e.consumesSource() {
+		if e.cfg.PostAction.ConsumesSource() {
 			// The comparison was made against the size the scan saw. A source
 			// that has grown or shrunk since is not the file that was compared.
 			if err := e.step(ctx, name, "recheck", func() error {
@@ -157,7 +157,7 @@ func (e *Engine) transfer(ctx context.Context, c *conn, t target, idx *destIndex
 	// source. Both looks go through Stat, so their timestamps are comparable on
 	// every protocol, which a listing and a Stat are not on FTP.
 	var sentFrom fsys.FileInfo
-	if e.consumesSource() {
+	if e.cfg.PostAction.ConsumesSource() {
 		err := e.step(ctx, name, "recheck", func() error {
 			var err error
 			sentFrom, err = c.src.Stat(ctx, name)
@@ -199,7 +199,7 @@ func (e *Engine) transfer(ctx context.Context, c *conn, t target, idx *destIndex
 		return finish(res)
 	}
 
-	if e.consumesSource() {
+	if e.cfg.PostAction.ConsumesSource() {
 		// The file has arrived, so this is not a transfer failure to retry:
 		// the source is left where it is, and the next cycle finds it changed.
 		if err := e.step(ctx, name, "recheck", func() error {
@@ -359,12 +359,6 @@ func (e *Engine) postAction(ctx context.Context, c *conn, name string) error {
 	}
 }
 
-// consumesSource reports whether the post-transfer action takes the source
-// away, which is when a source that changed has data to lose.
-func (e *Engine) consumesSource() bool {
-	return e.cfg.PostAction == config.PostDelete || e.cfg.PostAction == config.PostMove
-}
-
 // sourceStill confirms the source is what it was when want was taken, just
 // before the post-transfer action would delete or move it.
 //
@@ -460,7 +454,7 @@ func (e *Engine) report(ctx context.Context, c *Collector, r Result) {
 		// the bytes are the size of the file that stayed put and the elapsed
 		// time is however long the decision took, so dividing one by the other
 		// reported an untransferred file at millions of MiB/s.
-		add(logging.KeyRateMiBs, rate(r.Bytes, r.Elapsed))
+		add(logging.KeyRateMiBs, r.RateMiBs())
 	}
 
 	e.log.Log(ctx, r.Level(), "transfer", attrs...)
@@ -500,11 +494,4 @@ func (e *Engine) remotePath(rel string) string {
 		return filepath.Join(e.cfg.Remote.Path, filepath.FromSlash(rel))
 	}
 	return e.cfg.Remote.Describe() + "/" + rel
-}
-
-func rate(bytes int64, d time.Duration) float64 {
-	if d <= 0 {
-		return 0
-	}
-	return float64(bytes) / (1024 * 1024) / d.Seconds()
 }

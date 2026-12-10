@@ -22,10 +22,10 @@ machine other.example.com
 	if len(entries) != 2 {
 		t.Fatalf("got %d entries, want 2", len(entries))
 	}
-	if e, _, _ := lookupNetrc(entries, "ftp.example.com"); e.login != "alice" || e.password != "s3cret" {
+	if e, _, _ := lookupNetrc(entries, "ftp.example.com", ""); e.login != "alice" || e.password != "s3cret" {
 		t.Errorf("entry = %+v, want alice/s3cret", e)
 	}
-	if e, _, _ := lookupNetrc(entries, "other.example.com"); e.login != "bob" {
+	if e, _, _ := lookupNetrc(entries, "other.example.com", ""); e.login != "bob" {
 		t.Errorf("entry = %+v, want a directive spread over several lines to parse", e)
 	}
 }
@@ -45,10 +45,10 @@ machine second.example.com login bob password pw2
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, ok := lookupNetrc(entries, "bogus"); ok {
+	if _, _, ok := lookupNetrc(entries, "bogus", ""); ok {
 		t.Error("the macro body must not produce a machine entry")
 	}
-	if e, _, ok := lookupNetrc(entries, "second.example.com"); !ok || e.login != "bob" {
+	if e, _, ok := lookupNetrc(entries, "second.example.com", ""); !ok || e.login != "bob" {
 		t.Errorf("entry after the macro = %+v (found=%v), want bob", e, ok)
 	}
 }
@@ -59,11 +59,11 @@ func TestParseNetrcFallsBackToDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, kind, ok := lookupNetrc(entries, "unlisted")
+	e, kind, ok := lookupNetrc(entries, "unlisted", "")
 	if !ok || e.login != "guest" || kind != "default" {
 		t.Errorf("lookup = %+v %q %v, want the default entry", e, kind, ok)
 	}
-	if e, kind, _ := lookupNetrc(entries, "known"); e.login != "alice" || kind != "machine" {
+	if e, kind, _ := lookupNetrc(entries, "known", ""); e.login != "alice" || kind != "machine" {
 		t.Error("a machine entry must win over the default entry")
 	}
 }
@@ -76,14 +76,14 @@ func TestParseNetrcConsumesAccountArgument(t *testing.T) {
 	}
 	// "account password" must be consumed as a pair; otherwise the word
 	// "password" would be read as a directive and swallow the wrong token.
-	if e, _, _ := lookupNetrc(entries, "h"); e.password != "realpw" {
+	if e, _, _ := lookupNetrc(entries, "h", ""); e.password != "realpw" {
 		t.Errorf("password = %q, want realpw", e.password)
 	}
 }
 
 func TestNetrcHostMatchIgnoresCase(t *testing.T) {
 	entries, _ := parseNetrc(strings.NewReader("machine FTP.Example.COM login alice password a\n"))
-	if _, _, ok := lookupNetrc(entries, "ftp.example.com"); !ok {
+	if _, _, ok := lookupNetrc(entries, "ftp.example.com", ""); !ok {
 		t.Error("host names should match without regard to case")
 	}
 }
@@ -132,6 +132,36 @@ func TestResolveFTPPrefersTheJobConfiguration(t *testing.T) {
 	}
 	if res.User != "bob" || string(res.Password) != "fromyaml" {
 		t.Errorf("resolved user=%q, want the explicit configuration to win", res.User)
+	}
+}
+
+func TestResolveFTPTakesThePasswordOfTheConfiguredUser(t *testing.T) {
+	p := writeNetrc(t, "machine ftp.example.com login alice password a\nmachine ftp.example.com login bob password b\n", 0o600)
+	res, err := resolveFTP(config.Remote{
+		Protocol:  config.ProtocolFTP,
+		Host:      "ftp.example.com",
+		User:      "bob",
+		NetrcFile: p,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.User != "bob" || string(res.Password) != "b" {
+		t.Errorf("resolved user=%q, want bob with bob's own password from netrc", res.User)
+	}
+
+	// A user netrc has no entry for gets no password from it at all.
+	res, err = resolveFTP(config.Remote{
+		Protocol:  config.ProtocolFTP,
+		Host:      "ftp.example.com",
+		User:      "carol",
+		NetrcFile: p,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Password.IsSet() {
+		t.Error("carol was given a password from another account's netrc entry")
 	}
 }
 
@@ -255,5 +285,41 @@ func TestUnderscoreNetrcIsStillAccepted(t *testing.T) {
 	// Elsewhere the underscore name means nothing.
 	if got := firstExisting(netrcCandidates(home, "linux")); got != "" {
 		t.Errorf("chose %q on linux, want nothing", got)
+	}
+}
+
+func TestNetrcTakesTheEntryForTheUserTheJobNames(t *testing.T) {
+	// Two accounts on one server: the job's user must get its own password,
+	// not that of whichever entry comes first.
+	entries, err := parseNetrc(strings.NewReader(`
+machine ftp.example.com login alice password a
+machine ftp.example.com login bob password b
+machine ftp.example.com password shared
+default login guest password g
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		login, wantPassword, wantKind string
+	}{
+		{"", "a", "machine"},           // no user given: the first entry, login and all
+		{"alice", "a", "machine"},      // the user's own entry
+		{"bob", "b", "machine"},        // not alice's, though hers comes first
+		{"carol", "shared", "machine"}, // an entry naming no login serves anyone
+	} {
+		e, kind, ok := lookupNetrc(entries, "ftp.example.com", tc.login)
+		if !ok || e.password != tc.wantPassword || kind != tc.wantKind {
+			t.Errorf("lookup for %q = %+v %q %v, want password %q from the %s entry",
+				tc.login, e, kind, ok, tc.wantPassword, tc.wantKind)
+		}
+	}
+
+	// The default entry is held to the same rule.
+	if _, _, ok := lookupNetrc(entries, "elsewhere", "carol"); ok {
+		t.Error("the default entry is for guest, so it must not be used for carol")
+	}
+	if e, kind, ok := lookupNetrc(entries, "elsewhere", "guest"); !ok || e.password != "g" || kind != "default" {
+		t.Errorf("lookup for guest elsewhere = %+v %q %v, want the default entry", e, kind, ok)
 	}
 }
