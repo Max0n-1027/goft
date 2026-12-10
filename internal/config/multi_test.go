@@ -67,6 +67,26 @@ func TestAPatternMayMatchNothingButANameMustExist(t *testing.T) {
 	}
 }
 
+func TestAJobFileNamedInAnotherCaseIsReadOnce(t *testing.T) {
+	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" {
+		t.Skip("only where file names are compared without regard to case")
+	}
+	dir := t.TempDir()
+	writeFile(t, dir, "jobs.d/a.yaml", "jobs:\n"+sendJob("a", "/a"))
+	main := writeFile(t, dir, "goft.yaml", "job_files:\n  - jobs.d/*.yaml\n  - JOBS.D/A.YAML\n")
+
+	cfg, err := Load(main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.JobFiles) != 1 || len(cfg.Jobs) != 1 {
+		t.Errorf("job files = %v, %d jobs; want the one file, read once", cfg.JobFiles, len(cfg.Jobs))
+	}
+	if err := Validate(cfg); err != nil && strings.Contains(err.Error(), "same name") {
+		t.Errorf("Validate() = %v, want the job not to clash with itself", err)
+	}
+}
+
 func TestAJobFileHoldsJobsAndNothingElse(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, "more.yaml", "service:\n  lock_dir: /x\njobs:\n"+sendJob("a", "/a"))

@@ -50,7 +50,7 @@ func validateAcrossJobs(c *Config, add addFunc) {
 			if !source(a).overlaps(source(b)) {
 				continue
 			}
-			if consumes(a) || consumes(b) {
+			if a.PostAction.ConsumesSource() || b.PostAction.ConsumesSource() {
 				add(i18n.Errorf("jobs %q and %q both take files from %s, and one of them deletes or moves what it sends, so the other would miss files or send them half gone",
 					a.Name, b.Name, source(a)))
 			}
@@ -63,9 +63,6 @@ func validateAcrossJobs(c *Config, add addFunc) {
 
 	validateSharedLogs(c, add)
 }
-
-// consumes reports whether a job takes its files away once they are sent.
-func consumes(j *Job) bool { return j.PostAction == PostDelete || j.PostAction == PostMove }
 
 // location is a place files are read from or written to: a directory on this
 // machine, or a directory on a server.
@@ -125,7 +122,7 @@ func remoteLocation(r Remote) location {
 	}
 	port := r.Port
 	if port == 0 {
-		port = defaultPort[r.Protocol]
+		port = r.Protocol.DefaultPort()
 	}
 	host := string(r.Protocol) + "://" + strings.ToLower(r.Host) + ":" + strconv.Itoa(port)
 	if r.Protocol == ProtocolSMB {
@@ -133,9 +130,6 @@ func remoteLocation(r Remote) location {
 	}
 	return location{host: host, dir: path.Clean("/" + r.Path)}
 }
-
-// defaultPort is the port each protocol is reached on when none is given.
-var defaultPort = map[Protocol]int{ProtocolFTP: 21, ProtocolSFTP: 22, ProtocolSMB: 445}
 
 // loops finds the cycles among jobs, where one job's destination is another's
 // source, each reported once, starting from its first job in the

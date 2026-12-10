@@ -199,8 +199,8 @@ func resolvePort(res *Resolved, r config.Remote, look sshLookup) error {
 		res.record("port", v, SourceSSHConfig)
 		return nil
 	}
-	res.Port = 22
-	res.record("port", "22", SourceDefault)
+	res.Port = config.ProtocolSFTP.DefaultPort()
+	res.record("port", strconv.Itoa(res.Port), SourceDefault)
 	return nil
 }
 

@@ -207,7 +207,10 @@ func jobFiles(main string, raw any) ([]string, error) {
 	}
 
 	base := filepath.Dir(main)
-	seen := map[string]bool{main: true}
+	// Keyed as PathKey gives it, so that a file a pattern finds and one written
+	// out in another case, on a system that does not tell them apart, is
+	// still read once rather than having its jobs clash with themselves.
+	seen := map[string]bool{PathKey(main): true}
 	var files []string
 	for _, pattern := range patterns {
 		pattern = under(base, pattern)
@@ -226,8 +229,8 @@ func jobFiles(main string, raw any) ([]string, error) {
 			matches = []string{pattern}
 		}
 		for _, m := range matches {
-			if !seen[m] {
-				seen[m] = true
+			if key := PathKey(m); !seen[key] {
+				seen[key] = true
 				files = append(files, m)
 			}
 		}

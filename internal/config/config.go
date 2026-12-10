@@ -38,6 +38,7 @@ goft.example.yaml documents every setting in full.
 package config
 
 import (
+	"math"
 	"path"
 	"strings"
 	"time"
@@ -60,6 +61,21 @@ const (
 	ProtocolLocal Protocol = "local"
 )
 
+// DefaultPort is the port the protocol is reached on when remote.port is not
+// set, and 0 for a directory on this machine, which has none.
+func (p Protocol) DefaultPort() int {
+	switch p {
+	case ProtocolFTP:
+		return 21
+	case ProtocolSFTP:
+		return 22
+	case ProtocolSMB:
+		return 445
+	default:
+		return 0
+	}
+}
+
 // Verify selects how a transferred file is checked.
 type Verify string
 
@@ -79,6 +95,12 @@ const (
 	PostDelete PostAction = "delete"
 	PostMove   PostAction = "move"
 )
+
+// ConsumesSource reports whether the action takes the source away once it has
+// been sent. That is when a source that changed meanwhile has data to lose,
+// when another job reading the same place would miss files, and when a
+// directory can be left empty.
+func (a PostAction) ConsumesSource() bool { return a == PostDelete || a == PostMove }
 
 // OnExists selects what happens when the destination file already exists.
 type OnExists string
@@ -118,7 +140,7 @@ type Remote struct {
 	// Host is the server. For sftp it may be a ~/.ssh/config Host alias, in
 	// which case the real name comes from that file's HostName.
 	Host string `mapstructure:"host"`
-	// Port defaults to 21, 22 or 445 depending on the protocol.
+	// Port defaults to the protocol's own, as [Protocol.DefaultPort] gives it.
 	Port int `mapstructure:"port"`
 	// Path is the directory on the server. For smb it is relative to Share and
 	// must not repeat it; for local it is a directory on this machine.
@@ -264,10 +286,19 @@ type Retry struct {
 
 // Wait returns how long to pause before the given attempt (1 is the first
 // retry).
+//
+// A wait too long for a [time.Duration] is held at the longest one there is.
+// Converting it as it was turned it negative — a backoff of 2 from an interval
+// of 5s gets there by the 32nd attempt — and a negative wait is no wait at all,
+// so the retries that were meant to be furthest apart came back to back.
 func (r Retry) Wait(attempt int) time.Duration {
+	const longest = float64(math.MaxInt64)
 	d := float64(r.Interval)
-	for i := 1; i < attempt; i++ {
+	for i := 1; i < attempt && d < longest; i++ {
 		d *= r.Backoff
+	}
+	if !(d < longest) {
+		return math.MaxInt64
 	}
 	return time.Duration(d)
 }

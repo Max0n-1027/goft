@@ -117,8 +117,9 @@ func testJob(ctx context.Context, j *config.Job, report reportFunc) bool {
 	}
 
 	// The local side is written to by recv, and by send when the job takes its
-	// sources away or tidies up the directories it emptied.
-	takesAway := j.PostAction == config.PostDelete || j.PostAction == config.PostMove || j.RemoveEmptyDirs
+	// sources away. Tidying up the directories that leaves empty needs nothing
+	// more: validation has made sure remove_empty_dirs comes with one of those.
+	takesAway := j.PostAction.ConsumesSource()
 	ok := checkLocalDir(j.Local.Path, j.Direction == config.DirRecv || takesAway, report)
 
 	resolved, err := fsys.Resolve(j.Remote)

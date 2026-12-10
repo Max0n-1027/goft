@@ -243,7 +243,9 @@ func validateTransfer(c *Job, add addFunc) {
 	if c.Retry.Interval < 0 {
 		add(i18n.Errorf("retry.interval must be >= 0"))
 	}
-	if c.Retry.Backoff < 1 {
+	// Written so that NaN fails it too, and with infinity — both reachable
+	// as ${NAME} set to nan or inf — ruled out on its own.
+	if !(c.Retry.Backoff >= 1) || math.IsInf(c.Retry.Backoff, 1) {
 		add(i18n.Errorf("retry.backoff must be >= 1"))
 	}
 }

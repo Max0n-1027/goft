@@ -56,6 +56,8 @@ func TestValidateReportsEachMistakeInAJob(t *testing.T) {
 		{"no attempts", func(j *Job) { j.Retry.MaxAttempts = 0 }, "retry.max_attempts must be >= 1"},
 		{"negative retry interval", func(j *Job) { j.Retry.Interval = -time.Second }, "retry.interval must be >= 0"},
 		{"shrinking backoff", func(j *Job) { j.Retry.Backoff = 0.5 }, "retry.backoff must be >= 1"},
+		{"infinite backoff", func(j *Job) { j.Retry.Backoff = math.Inf(1) }, "retry.backoff must be >= 1"},
+		{"backoff that is not a number", func(j *Job) { j.Retry.Backoff = math.NaN() }, "retry.backoff must be >= 1"},
 		{"negative size cap", func(j *Job) { j.MaxFileSizeMB = -1 }, "max_file_size_mb must be >= 0"},
 		{"no workers", func(j *Job) { j.Workers = 0 }, "workers must be >= 1"},
 		{"no poll interval", func(j *Job) { j.PollInterval = 0 }, "poll_interval must be > 0"},
