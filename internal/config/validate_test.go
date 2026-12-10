@@ -1,6 +1,7 @@
 package config
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -37,6 +38,13 @@ func TestValidateReportsEachMistakeInAJob(t *testing.T) {
 		{"no host", func(j *Job) { j.Remote.Host = "" }, "remote.host is required"},
 		{"no connect timeout", func(j *Job) { j.Remote.ConnectTimeout = 0 }, "remote.connect_timeout must be > 0"},
 		{"negative io timeout", func(j *Job) { j.Remote.IOTimeout = -time.Second }, "remote.io_timeout must be >= 0"},
+		{"negative bandwidth limit", func(j *Job) { j.Remote.BandwidthLimitMiBs = -1 }, "remote.bandwidth_limit_mibs must be 0 or >= 0.001"},
+		{"bandwidth limit too slow to mean anything", func(j *Job) { j.Remote.BandwidthLimitMiBs = 0.0005 }, "remote.bandwidth_limit_mibs must be 0 or >= 0.001"},
+		{"infinite bandwidth limit", func(j *Job) { j.Remote.BandwidthLimitMiBs = math.Inf(1) }, "remote.bandwidth_limit_mibs must be 0 or >= 0.001"},
+		{"bandwidth limit that is not a number", func(j *Job) { j.Remote.BandwidthLimitMiBs = math.NaN() }, "remote.bandwidth_limit_mibs must be 0 or >= 0.001"},
+		{"bandwidth limit on a local copy", func(j *Job) {
+			j.Remote = Remote{Protocol: ProtocolLocal, Path: filepath.Join(j.Local.Path, "..", "other"), BandwidthLimitMiBs: -1}
+		}, "remote.bandwidth_limit_mibs must be 0 or >= 0.001"},
 		{"unknown verify", func(j *Job) { j.Verify = "crc" }, `verify "crc" is invalid`},
 		{"unknown on_exists", func(j *Job) { j.OnExists = "rename" }, `on_exists "rename" is invalid`},
 		{"unknown post_action", func(j *Job) { j.PostAction = "archive" }, `post_action "archive" is invalid`},

@@ -301,6 +301,7 @@ var japanese = map[string]string{
 	"remote.host is required":                          "remote.host は必須です",
 	"remote.connect_timeout must be > 0":               "remote.connect_timeout は 0 より大きくしてください",
 	"remote.io_timeout must be >= 0 (0 turns it off)":  "remote.io_timeout は 0 以上にしてください（0 で無効）",
+	"remote.bandwidth_limit_mibs must be 0 or >= %v":   "remote.bandwidth_limit_mibs は 0（制限なし）か %v 以上にしてください",
 	"remote.%s is not used with protocol local":        "protocol が local のときは remote.%s を使いません",
 	"remote.path %q is not a directory":                "remote.path %q はディレクトリではありません",
 	"remote.path %q: %v":                               "remote.path %q: %v",

@@ -182,6 +182,12 @@ type Remote struct {
 	// the file tried again over a new one. It measures silence, not duration,
 	// so a large file that keeps moving is never cut off. Zero turns it off.
 	IOTimeout time.Duration `mapstructure:"io_timeout"`
+
+	// BandwidthLimitMiBs caps how fast the job moves file data to and from
+	// this side, in MiB/s, all of its workers together: what it sends, what it
+	// receives, and what it reads back to verify or compare a file. Zero, the
+	// default, means no limit.
+	BandwidthLimitMiBs float64 `mapstructure:"bandwidth_limit_mibs"`
 }
 
 // Defaults for a connection's timeouts, also used for a Remote built in code
@@ -190,6 +196,11 @@ const (
 	DefaultConnectTimeout = 30 * time.Second
 	DefaultIOTimeout      = 5 * time.Minute
 )
+
+// MinBandwidthLimitMiBs is the slowest remote.bandwidth_limit_mibs accepted,
+// about 1 KiB/s. Below it data would pass a few bytes at a time, so a value
+// that small is refused as the mistake it almost certainly is.
+const MinBandwidthLimitMiBs = 0.001
 
 // ConnectTimeoutOrDefault returns ConnectTimeout, or the default when it was
 // never set.
@@ -416,6 +427,7 @@ func jobDefaults(v *viper.Viper) {
 	v.SetDefault("remove_empty_dirs", false)
 	v.SetDefault("remote.connect_timeout", DefaultConnectTimeout.String())
 	v.SetDefault("remote.io_timeout", DefaultIOTimeout.String())
+	v.SetDefault("remote.bandwidth_limit_mibs", 0)
 	v.SetDefault("retry.max_attempts", 3)
 	v.SetDefault("retry.interval", "2s")
 	v.SetDefault("retry.backoff", 2.0)

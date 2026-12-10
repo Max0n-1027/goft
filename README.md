@@ -330,13 +330,24 @@ merely idle between files. Without these, a server that accepted the connection
 and then hung held a watching job there for good, since cycles run one at a
 time.
 
+**A bandwidth limit holds for the whole job.** `remote.bandwidth_limit_mibs`
+caps the file data a job moves to and from its remote side, in MiB/s — the unit
+of `rate_mibs` in the log, and `0.5` works — for its workers together, not for
+each. It counts what is sent and received and what is read back from that side
+to verify or compare a file, so with `verify: hash` a file sent crosses the link
+twice. Listings and the like are not counted. With `protocol: local` it limits
+the other directory, a network share mounted there, say. 0, the default, is no
+limit; anything else must be at least 0.001, about 1 KiB/s.
+
 **Stopping finishes what is under way.** Ctrl+C or SIGTERM — or the Windows
 service manager — stops every job from starting anything new, while a file already being transferred is finished — a
 stop never leaves more than a `.goft.tmp` behind, and usually not even that.
 One that has stalled is dropped after `remote.io_timeout`, which bounds how
-long a stop can take. The cycle's summary is still written, as `cycle
-interrupted` with the number of files not started; the service then exits 0,
-and `--run-once` exits 2, since the run did not finish.
+long a stop can take; one under a `remote.bandwidth_limit_mibs` still finishes
+within the limit, so a large file on a slow one makes a stop take a while. The
+cycle's summary is still written, as `cycle interrupted` with the number of
+files not started; the service then exits 0, and `--run-once` exits 2, since
+the run did not finish.
 
 **A watching job that keeps failing goes quiet rather than loud.** When a whole
 cycle cannot run — an unreachable server, say — the pause before the next one

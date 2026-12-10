@@ -139,6 +139,18 @@ jobs:
       # takes. 0 turns it off.
       # io_timeout: 5m
 
+      # The most file data this job moves to and from this side each second, in
+      # MiB/s, its workers together rather than each: what is sent and received,
+      # and what is read back to verify or compare a file, so with verify: hash a
+      # file sent counts twice, going and coming back. Listings are not counted.
+      # It is the unit of rate_mibs in the log, and fractions work: 0.5 is 512
+      # KiB/s. 0 or omitted means no limit; anything else must be at least 0.001.
+      # With protocol local it limits the other directory, which helps when that
+      # is a network share mounted there. A stop lets the file under way finish
+      # within the limit, so on a slow one a large file can make a stop take a
+      # while.
+      # bandwidth_limit_mibs: 10
+
     # --- Which files take part. Applied to the sending side. ---
 
     recursive: false              # true also descends into subdirectories

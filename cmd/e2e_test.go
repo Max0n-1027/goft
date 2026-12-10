@@ -560,3 +560,104 @@ log:
 		t.Errorf("%d connections, want a new one for the retry", proxy.Connections())
 	}
 }
+
+func TestABandwidthLimitHoldsForTheWholeJob(t *testing.T) {
+	// Two workers, each on its own connection, share the job's limit rather
+	// than getting it each.
+	localDir, remoteDir := t.TempDir(), t.TempDir()
+	server := sftptest.Start(t, remoteDir)
+
+	logFile := filepath.Join(t.TempDir(), "goft.log")
+	cfg := filepath.Join(t.TempDir(), "job.yaml")
+	body := fmt.Sprintf(`
+local:
+  path: %s
+remote:
+  protocol: sftp
+  host: %s
+  port: %d
+  user: %s
+  password: %s
+  known_hosts: %s
+  path: %s
+  use_ssh_config: false
+  bandwidth_limit_mibs: 4
+workers: 2
+verify: length
+stable_duration: 0s
+log:
+  path: %s
+`, localDir, server.Host, server.Port, server.User, string(server.Password), server.KnownHosts, remoteDir, logFile)
+	if err := os.WriteFile(cfg, []byte(jobYAML(body)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	payload := strings.Repeat("0123456789abcdef", 1<<16) // 1 MiB
+	for _, name := range []string{"a.dat", "b.dat"} {
+		if err := os.WriteFile(filepath.Join(localDir, name), []byte(payload), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	start := time.Now()
+	if code := runJob(t, cfg, "send", "--no-console"); code != 0 {
+		b, _ := os.ReadFile(logFile)
+		t.Fatalf("exit code = %d, want 0\n%s", code, b)
+	}
+	// 2 MiB at 4 MiB/s, less the tenth of a second's worth that goes at
+	// once: 0.4s at the very least. Each worker on a limit of its own would
+	// have needed half that.
+	if elapsed := time.Since(start); elapsed < 350*time.Millisecond {
+		t.Errorf("2 MiB at 4 MiB/s took %v, which is faster than the limit", elapsed)
+	}
+	for _, name := range []string{"a.dat", "b.dat"} {
+		got, err := os.ReadFile(filepath.Join(remoteDir, name))
+		if err != nil || string(got) != payload {
+			t.Errorf("%s did not arrive intact (%d bytes, %v)", name, len(got), err)
+		}
+	}
+	b, _ := os.ReadFile(logFile)
+	if !strings.Contains(string(b), `"bandwidth_limit_mibs":4`) {
+		t.Errorf("the settings record should show the limit:\n%s", b)
+	}
+}
+
+func TestAServerThatIsNotThereFailsTheRunUnderALimit(t *testing.T) {
+	// A limit wraps the connection once it is open; one that cannot be opened
+	// still fails the run, saying why.
+	localDir := t.TempDir()
+	logFile := filepath.Join(t.TempDir(), "goft.log")
+	cfg := filepath.Join(t.TempDir(), "job.yaml")
+	body := fmt.Sprintf(`
+local:
+  path: %s
+remote:
+  protocol: sftp
+  host: 127.0.0.1
+  port: %d
+  user: nobody
+  password: nothing
+  path: /upload
+  use_ssh_config: false
+  insecure_skip_host_key_check: true
+  bandwidth_limit_mibs: 1
+stable_duration: 0s
+retry:
+  max_attempts: 1
+log:
+  path: %s
+`, localDir, deadPort(t), logFile)
+	if err := os.WriteFile(cfg, []byte(jobYAML(body)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(localDir, "a.csv"), []byte("id\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if code := runJob(t, cfg, "send", "--no-console"); code == 0 {
+		t.Fatal("exit code = 0, want the run failed")
+	}
+	b, _ := os.ReadFile(logFile)
+	if !strings.Contains(string(b), "dial 127.0.0.1:") {
+		t.Errorf("the log should say the server could not be reached:\n%s", b)
+	}
+}

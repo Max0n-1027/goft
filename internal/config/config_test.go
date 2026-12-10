@@ -594,6 +594,86 @@ remote:
 	}
 }
 
+func TestABandwidthLimitIsOffUnlessSet(t *testing.T) {
+	p := writeConfig(t, `
+local:
+  path: `+t.TempDir()+`
+remote:
+  protocol: sftp
+  host: example
+  path: /upload
+`)
+	cfg, err := loadJob(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Remote.BandwidthLimitMiBs != 0 {
+		t.Errorf("bandwidth_limit_mibs = %v, want 0 for no limit", cfg.Remote.BandwidthLimitMiBs)
+	}
+
+	for _, limit := range []float64{0, MinBandwidthLimitMiBs, 0.5, 100} {
+		cfg.Remote.BandwidthLimitMiBs = limit
+		if err := validate(cfg); err != nil {
+			t.Errorf("bandwidth_limit_mibs: %v refused: %v", limit, err)
+		}
+	}
+}
+
+func TestABandwidthLimitMayBeAFractionOrComeFromTheEnvironment(t *testing.T) {
+	for _, tc := range []struct {
+		name, value string
+		env         string
+		want        float64
+	}{
+		{"whole", "10", "", 10},
+		{"fraction", "0.5", "", 0.5},
+		{"from the environment", "${GOFT_TEST_BANDWIDTH}", "2.5", 2.5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.env != "" {
+				t.Setenv("GOFT_TEST_BANDWIDTH", tc.env)
+			}
+			p := writeConfig(t, `
+local:
+  path: `+t.TempDir()+`
+remote:
+  protocol: local
+  path: `+t.TempDir()+`
+  bandwidth_limit_mibs: `+tc.value+`
+`)
+			cfg, err := loadJob(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Remote.BandwidthLimitMiBs != tc.want {
+				t.Errorf("bandwidth_limit_mibs = %v, want %v", cfg.Remote.BandwidthLimitMiBs, tc.want)
+			}
+		})
+	}
+}
+
+func TestABandwidthLimitFromTheEnvironmentIsStillChecked(t *testing.T) {
+	// The schema sees ${NAME}, not the value, so an infinite rate only shows up
+	// once the environment has been read.
+	t.Setenv("GOFT_TEST_BANDWIDTH", "inf")
+	p := writeConfig(t, `
+local:
+  path: `+t.TempDir()+`
+remote:
+  protocol: sftp
+  host: example
+  path: /upload
+  bandwidth_limit_mibs: ${GOFT_TEST_BANDWIDTH}
+`)
+	cfg, err := loadJob(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validate(cfg); err == nil || !strings.Contains(err.Error(), "bandwidth_limit_mibs") {
+		t.Errorf("validate() = %v, want an infinite bandwidth_limit_mibs refused", err)
+	}
+}
+
 func TestTheSSHAgentIsOnUnlessTurnedOff(t *testing.T) {
 	p := writeConfig(t, `
 local:

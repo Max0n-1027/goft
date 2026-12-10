@@ -155,6 +155,9 @@ func Resolve(r config.Remote) (*Resolved, error) {
 	if r.CaseInsensitive != nil {
 		res.record("case_insensitive", strconv.FormatBool(*r.CaseInsensitive), SourceYAML)
 	}
+	if r.BandwidthLimitMiBs > 0 {
+		res.record("bandwidth_limit_mibs", strconv.FormatFloat(r.BandwidthLimitMiBs, 'g', -1, 64), SourceYAML)
+	}
 	return res, nil
 }
 

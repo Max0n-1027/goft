@@ -102,6 +102,11 @@ files:
 Run "goft test" to see the values that were resolved and where each one came
 from.
 
+remote.bandwidth_limit_mibs caps the file data a job moves to and from its
+remote side, in MiB/s, for all of its workers together rather than for each:
+what is sent and received, and what is read back from that side to verify or
+compare a file. 0, the default, is no limit.
+
 goft.example.yaml documents every setting, README.md covers the behaviour worth
 knowing before putting a job into service, and docs/service.md how the service
 runs its jobs.

@@ -102,8 +102,16 @@ func (s *session) start(job *config.Job, single, dryRun bool) (*running, error) 
 	newLocal := func(context.Context) (fsys.FS, error) {
 		return fsys.NewLocal(job.Local.Path), nil
 	}
+	// One allowance for the whole job, which every connection its workers
+	// open draws on, so that remote.bandwidth_limit_mibs holds for the job
+	// however many workers it runs, and across its cycles.
+	bandwidth := fsys.NewBandwidth(job.Remote.BandwidthLimitMiBs)
 	newRemote := func(ctx context.Context) (fsys.FS, error) {
-		return fsys.NewRemote(ctx, job.Remote)
+		remote, err := fsys.NewRemote(ctx, job.Remote)
+		if err != nil {
+			return nil, err
+		}
+		return fsys.Throttle(remote, bandwidth), nil
 	}
 	newSrc, newDst := newLocal, newRemote
 	if job.Direction == config.DirRecv {
