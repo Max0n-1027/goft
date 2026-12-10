@@ -79,7 +79,9 @@ type FS interface {
 	MkdirAll(ctx context.Context, dir string) error
 	// Rename moves from to to within this file system.
 	Rename(ctx context.Context, from, to string) error
-	// Remove deletes a file.
+	// Remove deletes a file, or a directory with nothing in it: the sending
+	// side's emptied directories are tidied away through it, and so is the
+	// directory goft test probes a destination with.
 	Remove(ctx context.Context, name string) error
 	// CaseInsensitive reports whether name lookups must also try a lower-cased
 	// match, because the underlying file system folds case.

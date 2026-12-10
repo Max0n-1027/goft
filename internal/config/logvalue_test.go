@@ -144,3 +144,19 @@ func TestConfigRecordShowsADeclaredCase(t *testing.T) {
 		t.Errorf("case_insensitive = %v, want false recorded", remote["case_insensitive"])
 	}
 }
+
+func TestConfigRecordShowsTheBandwidthLimit(t *testing.T) {
+	cfg := validJob(t.TempDir())
+	// Recorded at 0 too: no limit decided how fast the run went as much as
+	// a limit would have.
+	remote := record(t, cfg)["remote"].(map[string]any)
+	if remote["bandwidth_limit_mibs"] != float64(0) {
+		t.Errorf("bandwidth_limit_mibs = %v, want 0 recorded", remote["bandwidth_limit_mibs"])
+	}
+
+	cfg.Remote = Remote{Protocol: ProtocolLocal, Path: t.TempDir(), BandwidthLimitMiBs: 0.5}
+	remote = record(t, cfg)["remote"].(map[string]any)
+	if remote["bandwidth_limit_mibs"] != 0.5 {
+		t.Errorf("bandwidth_limit_mibs = %v, want 0.5 recorded for a local copy too", remote["bandwidth_limit_mibs"])
+	}
+}

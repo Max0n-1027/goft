@@ -58,6 +58,3 @@ func (s *Stabilizer) Observe(files []File) []File {
 	s.states = next
 	return stable
 }
-
-// Duration returns the configured settle duration.
-func (s *Stabilizer) Duration() time.Duration { return s.d }

@@ -121,16 +121,19 @@ func (e *Engine) Serve(ctx context.Context) error {
 	failures := 0
 	for {
 		_, err := e.RunOnce(ctx)
-		switch {
-		case err == nil:
-			failures = 0
-		case ctx.Err() != nil:
+		if err != nil && ctx.Err() != nil {
 			return nil
-		default:
+		}
+		if err == nil {
+			failures = 0
+		} else {
+			failures++
+		}
+		wait := e.cycleWait(failures)
+
+		if err != nil {
 			// A cycle that could not start at all is logged and tried again
 			// rather than killing the daemon.
-			failures++
-			wait := e.cycleWait(failures)
 			e.log.Error("transfer cycle failed",
 				logging.KeyEvent, logging.EventSummary,
 				logging.KeyError, err.Error(),
@@ -144,7 +147,7 @@ func (e *Engine) Serve(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-time.After(e.cycleWait(failures)):
+		case <-time.After(wait):
 		}
 	}
 }
@@ -164,17 +167,11 @@ const maxCycleBackoff = 5 * time.Minute
 // maxCycleBackoff unless poll_interval is already longer than that.
 func (e *Engine) cycleWait(failures int) time.Duration {
 	wait := e.cfg.PollInterval
-	cap := maxCycleBackoff
-	if wait > cap {
-		cap = wait
-	}
-	for i := 0; i < failures && wait < cap; i++ {
+	longest := max(maxCycleBackoff, wait)
+	for i := 0; i < failures && wait < longest; i++ {
 		wait *= 2
 	}
-	if wait > cap {
-		return cap
-	}
-	return wait
+	return min(wait, longest)
 }
 
 // newCycleID names a cycle that started at start.
@@ -353,8 +350,8 @@ func (e *Engine) openConnections(ctx context.Context, src, dst fsys.FS, targets 
 // dispatch hands the targets to the workers and waits for them to finish.
 //
 // A file that fails is reported rather than returned, so one bad file does not
-// end the cycle; only a cancelled run or a connection that could not be rebuilt
-// comes back as an error.
+// end the cycle; that includes a connection that could not be rebuilt for it.
+// Only a cancelled run comes back as an error.
 func (e *Engine) dispatch(ctx context.Context, conns []*conn, targets []target, idx *destIndex, collector *Collector) (Summary, error) {
 	jobs := make(chan target)
 

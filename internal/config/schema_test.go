@@ -413,6 +413,8 @@ func TestSchemaProblemsAreExplainedInGoftsTerms(t *testing.T) {
 		{"one of several types", "job_files: {a: b}\n", "line 1: job_files must be a string or a list, not a section"},
 		{"in a list of several types", "job_files: [ok.yaml, 1]\n", "line 1: job_files[1] must be a string, not a number: put the value in quotes"},
 		{"not a number", job("    max_file_size_mb: .inf\n"), "line 10: job a: max_file_size_mb must be an integer, not a string"},
+		{"negative bandwidth limit", job("      bandwidth_limit_mibs: -1\n"), "line 10: job a: remote.bandwidth_limit_mibs must be >= 0"},
+		{"bandwidth limit in words", job("      bandwidth_limit_mibs: 10MB\n"), "line 10: job a: remote.bandwidth_limit_mibs must be a number, not a string"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := schemaProblems(t, tc.yaml)
@@ -446,6 +448,10 @@ func TestSchemaAcceptsWhatGoftAccepts(t *testing.T) {
 		{"zero turning a timeout off", "jobs:\n  - name: a\n    direction: send\n    local: {path: /a}\n    remote: {protocol: sftp, host: h, path: /p, io_timeout: 0}\n"},
 		{"a local copy", "jobs:\n  - name: a\n    direction: send\n    local: {path: /a}\n    remote: {protocol: local, path: /b}\n"},
 		{"a whole number as a fraction", job("    retry:\n      backoff: 2.5\n")},
+		{"a bandwidth limit", job("      bandwidth_limit_mibs: 10\n")},
+		{"a bandwidth limit as a fraction", job("      bandwidth_limit_mibs: 0.5\n")},
+		{"a bandwidth limit from the environment", job("      bandwidth_limit_mibs: ${BANDWIDTH}\n")},
+		{"no bandwidth limit", job("      bandwidth_limit_mibs: 0\n")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := schemaProblems(t, tc.yaml); got != "" {

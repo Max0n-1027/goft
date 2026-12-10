@@ -63,7 +63,8 @@ having to be found and dated:
       "known_hosts": "/home/svc-transfer/.ssh/known_hosts",
       "use_ssh_config": false,
       "connect_timeout": "30s",
-      "io_timeout": "5m0s"
+      "io_timeout": "5m0s",
+      "bandwidth_limit_mibs": 0
     },
     "recursive": true,
     "include": [

@@ -146,7 +146,7 @@ func (c *Console) Result(r engine.Result) {
 		// Only a file that was sent has a rate. A skip's bytes are the size of
 		// a file that stayed put, and its time is how long deciding took.
 		if r.Outcome == engine.Success {
-			line += fmt.Sprintf("  %.1f MiB/s", rate(r))
+			line += fmt.Sprintf("  %.1f MiB/s", r.RateMiBs())
 		}
 	}
 
@@ -250,13 +250,6 @@ func (c *Console) reason(r engine.Reason) string {
 		return c.p.Text(key)
 	}
 	return string(r)
-}
-
-func rate(r engine.Result) float64 {
-	if r.Elapsed <= 0 {
-		return 0
-	}
-	return float64(r.Bytes) / (1024 * 1024) / r.Elapsed.Seconds()
 }
 
 // humanBytes renders a size the way a person reads it.

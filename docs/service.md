@@ -173,8 +173,12 @@ has, and the jobs side by side: a slow server holds up only its own job.
 **Stopping** — Ctrl+C, SIGTERM, `systemctl stop`, or the Windows service
 manager — stops every job from starting anything new, and the files already
 under way are finished. One that has stalled is dropped after
-`remote.io_timeout`, which bounds how long a stop can take. The configuration
-is read once, at startup; restart the service to apply a change.
+`remote.io_timeout`, which bounds how long a stop can take. One under a
+`remote.bandwidth_limit_mibs` still finishes within the limit, so allow for the
+largest file at that rate in the service manager's stop timeout, or accept that
+a stop which runs out of time leaves a `.goft.tmp` and the file is sent again on
+the next start. The configuration is read once, at startup; restart the service
+to apply a change.
 
 ## One job, one process at a time
 
@@ -225,7 +229,8 @@ ExecStart=/usr/local/bin/goft -c /etc/goft/goft.yaml
 Restart=always
 RestartSec=60
 # A stop finishes the files under way; give a stalled one until
-# remote.io_timeout (5 minutes by default) to be dropped.
+# remote.io_timeout (5 minutes by default) to be dropped. Under a
+# remote.bandwidth_limit_mibs, allow for the largest file at that rate too.
 TimeoutStopSec=330
 
 [Install]

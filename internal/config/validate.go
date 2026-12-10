@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -121,6 +122,11 @@ func validateRemote(c *Job, add addFunc) {
 	if c.Remote.Port < 0 || c.Remote.Port > 65535 {
 		add(i18n.Errorf("remote.port %d is out of range", c.Remote.Port))
 	}
+	// Checked for every protocol: a limit on a local copy is a limit on the
+	// disk, or on the network share mounted there.
+	if !validBandwidth(c.Remote.BandwidthLimitMiBs) {
+		add(i18n.Errorf("remote.bandwidth_limit_mibs must be 0 or >= %v", MinBandwidthLimitMiBs))
+	}
 
 	protocols := []Protocol{ProtocolFTP, ProtocolSFTP, ProtocolSMB, ProtocolLocal}
 	switch {
@@ -147,6 +153,12 @@ func validateRemote(c *Job, add addFunc) {
 	if c.Remote.IOTimeout < 0 {
 		add(i18n.Errorf("remote.io_timeout must be >= 0 (0 turns it off)"))
 	}
+}
+
+// validBandwidth reports whether l is 0, for no limit, or a finite rate of at
+// least [MinBandwidthLimitMiBs]. NaN is neither.
+func validBandwidth(l float64) bool {
+	return l == 0 || (l >= MinBandwidthLimitMiBs && !math.IsInf(l, 1))
 }
 
 // validateLocalRemote checks the far side of a copy between two directories on
@@ -231,7 +243,9 @@ func validateTransfer(c *Job, add addFunc) {
 	if c.Retry.Interval < 0 {
 		add(i18n.Errorf("retry.interval must be >= 0"))
 	}
-	if c.Retry.Backoff < 1 {
+	// Written so that NaN fails it too, and with infinity — both reachable
+	// as ${NAME} set to nan or inf — ruled out on its own.
+	if !(c.Retry.Backoff >= 1) || math.IsInf(c.Retry.Backoff, 1) {
 		add(i18n.Errorf("retry.backoff must be >= 1"))
 	}
 }

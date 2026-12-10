@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -213,6 +214,69 @@ func TestRetryDefaultsAndBackoff(t *testing.T) {
 	}
 	if got := cfg.Retry.Wait(2); got != 4*time.Second {
 		t.Errorf("Wait(2) = %v, want 4s", got)
+	}
+}
+
+func TestEachProtocolHasItsOwnDefaultPort(t *testing.T) {
+	for p, want := range map[Protocol]int{ProtocolFTP: 21, ProtocolSFTP: 22, ProtocolSMB: 445, ProtocolLocal: 0} {
+		if got := p.DefaultPort(); got != want {
+			t.Errorf("%s.DefaultPort() = %d, want %d", p, got, want)
+		}
+	}
+}
+
+func TestOnlyDeleteAndMoveTakeTheSourceAway(t *testing.T) {
+	for a, want := range map[PostAction]bool{PostNone: false, "": false, PostDelete: true, PostMove: true} {
+		if got := a.ConsumesSource(); got != want {
+			t.Errorf("%q.ConsumesSource() = %v, want %v", a, got, want)
+		}
+	}
+}
+
+func TestARetryWaitTooLongToHoldStaysTheLongest(t *testing.T) {
+	// 5s doubled 31 times is past what a time.Duration holds. Converted as it
+	// was, it came out negative, and the retry went ahead at once.
+	r := Retry{MaxAttempts: 40, Interval: 5 * time.Second, Backoff: 2}
+	if got := r.Wait(31); got != 5*time.Second<<30 {
+		t.Errorf("Wait(31) = %v, want %v", got, 5*time.Second<<30)
+	}
+	for _, attempt := range []int{32, 40, 1000} {
+		if got := r.Wait(attempt); got != math.MaxInt64 {
+			t.Errorf("Wait(%d) = %v, want the longest wait there is", attempt, got)
+		}
+	}
+	// Validation refuses these, but a wait is never shorter for them.
+	for _, backoff := range []float64{math.Inf(1), math.NaN()} {
+		r := Retry{Interval: time.Second, Backoff: backoff}
+		if got := r.Wait(2); got != math.MaxInt64 {
+			t.Errorf("Wait(2) with backoff %v = %v, want the longest wait there is", backoff, got)
+		}
+	}
+}
+
+func TestABackoffFromTheEnvironmentIsStillChecked(t *testing.T) {
+	// As with the bandwidth limit, nan and inf only appear once ${NAME} is read.
+	for _, value := range []string{"nan", "inf"} {
+		t.Run(value, func(t *testing.T) {
+			t.Setenv("GOFT_TEST_BACKOFF", value)
+			p := writeConfig(t, `
+local:
+  path: `+t.TempDir()+`
+remote:
+  protocol: sftp
+  host: example
+  path: /upload
+retry:
+  backoff: ${GOFT_TEST_BACKOFF}
+`)
+			cfg, err := loadJob(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := validate(cfg); err == nil || !strings.Contains(err.Error(), "retry.backoff must be >= 1") {
+				t.Errorf("validate() = %v, want a backoff of %s refused", err, value)
+			}
+		})
 	}
 }
 
@@ -591,6 +655,86 @@ remote:
 	cfg.Remote.ConnectTimeout, cfg.Remote.IOTimeout = time.Second, -time.Second
 	if err := validate(cfg); err == nil || !strings.Contains(err.Error(), "io_timeout") {
 		t.Errorf("validate() = %v, want a negative io_timeout refused", err)
+	}
+}
+
+func TestABandwidthLimitIsOffUnlessSet(t *testing.T) {
+	p := writeConfig(t, `
+local:
+  path: `+t.TempDir()+`
+remote:
+  protocol: sftp
+  host: example
+  path: /upload
+`)
+	cfg, err := loadJob(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Remote.BandwidthLimitMiBs != 0 {
+		t.Errorf("bandwidth_limit_mibs = %v, want 0 for no limit", cfg.Remote.BandwidthLimitMiBs)
+	}
+
+	for _, limit := range []float64{0, MinBandwidthLimitMiBs, 0.5, 100} {
+		cfg.Remote.BandwidthLimitMiBs = limit
+		if err := validate(cfg); err != nil {
+			t.Errorf("bandwidth_limit_mibs: %v refused: %v", limit, err)
+		}
+	}
+}
+
+func TestABandwidthLimitMayBeAFractionOrComeFromTheEnvironment(t *testing.T) {
+	for _, tc := range []struct {
+		name, value string
+		env         string
+		want        float64
+	}{
+		{"whole", "10", "", 10},
+		{"fraction", "0.5", "", 0.5},
+		{"from the environment", "${GOFT_TEST_BANDWIDTH}", "2.5", 2.5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.env != "" {
+				t.Setenv("GOFT_TEST_BANDWIDTH", tc.env)
+			}
+			p := writeConfig(t, `
+local:
+  path: `+t.TempDir()+`
+remote:
+  protocol: local
+  path: `+t.TempDir()+`
+  bandwidth_limit_mibs: `+tc.value+`
+`)
+			cfg, err := loadJob(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Remote.BandwidthLimitMiBs != tc.want {
+				t.Errorf("bandwidth_limit_mibs = %v, want %v", cfg.Remote.BandwidthLimitMiBs, tc.want)
+			}
+		})
+	}
+}
+
+func TestABandwidthLimitFromTheEnvironmentIsStillChecked(t *testing.T) {
+	// The schema sees ${NAME}, not the value, so an infinite rate only shows up
+	// once the environment has been read.
+	t.Setenv("GOFT_TEST_BANDWIDTH", "inf")
+	p := writeConfig(t, `
+local:
+  path: `+t.TempDir()+`
+remote:
+  protocol: sftp
+  host: example
+  path: /upload
+  bandwidth_limit_mibs: ${GOFT_TEST_BANDWIDTH}
+`)
+	cfg, err := loadJob(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validate(cfg); err == nil || !strings.Contains(err.Error(), "bandwidth_limit_mibs") {
+		t.Errorf("validate() = %v, want an infinite bandwidth_limit_mibs refused", err)
 	}
 }
 

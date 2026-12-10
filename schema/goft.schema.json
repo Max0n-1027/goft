@@ -490,6 +490,19 @@
               "$ref": "#/definitions/env"
             }
           ]
+        },
+        "bandwidth_limit_mibs": {
+          "description": "The most file data the job moves to and from this side each second, in MiB/s, all its workers together, reading files back to verify them included. 0 means no limit; anything else must be at least 0.001.",
+          "default": 0,
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "$ref": "#/definitions/env"
+            }
+          ]
         }
       },
       "allOf": [

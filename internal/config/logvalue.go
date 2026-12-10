@@ -101,6 +101,8 @@ func (r Remote) LogValue() slog.Value {
 			slog.String("connect_timeout", r.ConnectTimeout.String()),
 			slog.String("io_timeout", r.IOTimeout.String()))
 	}
+	// Recorded for a local copy too, where it limits the other directory.
+	attrs = append(attrs, slog.Float64("bandwidth_limit_mibs", r.BandwidthLimitMiBs))
 	return slog.GroupValue(attrs...)
 }
 

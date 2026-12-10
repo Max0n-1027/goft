@@ -131,7 +131,7 @@ jq -c 'select(.job == "report-download")' /var/log/goft/goft-jobs.log
 
 サービスは、各ジョブの周期をこれまでどおり1つずつ順番に実行し、ジョブ同士は並行して動かします。遅いサーバーが足を引っ張るのは、そのサーバーのジョブだけです。
 
-**停止する**（Ctrl+C、SIGTERM、`systemctl stop`、Windows のサービス マネージャー）と、どのジョブも新しいファイルには手を付けず、進行中のファイルは最後まで終わらせます。固まっている転送は `remote.io_timeout` で打ち切られるので、停止にかかる時間には上限があります。設定は起動時に一度だけ読み込みます。変更を反映するにはサービスを再起動してください。
+**停止する**（Ctrl+C、SIGTERM、`systemctl stop`、Windows のサービス マネージャー）と、どのジョブも新しいファイルには手を付けず、進行中のファイルは最後まで終わらせます。固まっている転送は `remote.io_timeout` で打ち切られるので、停止にかかる時間には上限があります。`remote.bandwidth_limit_mibs` がかかった転送は制限の範囲で最後まで続けます。サービス マネージャーの停止タイムアウトは、いちばん大きなファイルをその速度で送れる長さにしてください。そうしない場合は、時間切れで止まると `.goft.tmp` が残り、そのファイルは次の起動時に送り直されます。設定は起動時に一度だけ読み込みます。変更を反映するにはサービスを再起動してください。
 
 ## 1つのジョブは同時に1つのプロセスだけ
 
@@ -168,7 +168,8 @@ ExecStart=/usr/local/bin/goft -c /etc/goft/goft.yaml
 Restart=always
 RestartSec=60
 # A stop finishes the files under way; give a stalled one until
-# remote.io_timeout (5 minutes by default) to be dropped.
+# remote.io_timeout (5 minutes by default) to be dropped. Under a
+# remote.bandwidth_limit_mibs, allow for the largest file at that rate too.
 TimeoutStopSec=330
 
 [Install]
