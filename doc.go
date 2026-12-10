@@ -14,8 +14,6 @@ The commands are:
 	jobs                  list the jobs in the configuration
 	test [job...]         check the configuration and each job's connection
 	                      without transferring anything
-	service install       register goft as a Windows service (Windows only)
-	service uninstall     stop and remove the Windows service (Windows only)
 	schema                print the JSON Schema of the configuration file
 	version               print the build information
 
@@ -124,10 +122,15 @@ processes at once: a --run-once of a job the service is running is refused with
 exit status 2. Locks are kept in service.lock_dir, by default
 %ProgramData%\goft\locks on Windows and /tmp/goft-<uid> elsewhere.
 
-On Windows, "goft service install" registers goft with the service manager, to
-run as LocalSystem, start with Windows and restart a minute after it stops on
-an error. A service has no console, so every log must name a file; starting and
-stopping are written to the event log.
+On Windows, goft runs as a service when the service manager starts it. It is
+registered like any other service, with sc.exe create or New-Service, to run
+goft.exe with -c and the configuration:
+
+	sc.exe create goft binpath= "C:\goft\goft.exe -c C:\ProgramData\goft\goft.yaml" start= auto
+
+A service has no console, so every log must name a file. Starting and stopping
+are written to the Application event log, with the service's name as the
+source, which goft registers the first time the service starts.
 
 # Flags
 

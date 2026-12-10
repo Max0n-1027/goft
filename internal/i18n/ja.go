@@ -147,21 +147,6 @@ var japanese = map[string]string{
 	"job %q: %w": "ジョブ %q: %w",
 
 	// The Windows service.
-	"Install goft as a Windows service, or remove it":             "goft を Windows サービスとして登録または削除する",
-	"Register goft as a Windows service that starts with Windows": "Windows の起動時に開始する Windows サービスとして goft を登録する",
-	"Register goft as a Windows service that starts with Windows.\n\n" +
-		"The service runs this executable as LocalSystem with the configuration\n" +
-		"--config names, or the one goft would find, and is restarted a minute after\n" +
-		"it stops on an error. A service has no console, so every log must go to a\n" +
-		"file; the configuration is checked for that, and for everything else, before\n" +
-		"anything is registered. Run it from an administrator's prompt.": "Windows の起動時に開始する Windows サービスとして goft を登録します。\n\n" +
-		"サービスはこの実行ファイルを LocalSystem で、--config で指定した設定（指定がなければ\n" +
-		"goft が見つける設定）を使って実行し、エラーで止まった場合は 1 分後に再起動します。\n" +
-		"サービスにはコンソールがないため、ログはすべてファイルに出力する必要があります。\n" +
-		"登録する前に、この点を含めて設定全体を確認します。管理者のプロンプトから実行してください。",
-	"Stop the Windows service if it is running, and remove it": "Windows サービスを実行中なら止めてから削除する",
-	"name of the Windows service":                              "Windows サービスの名前",
-
 	"service.log.path is not set": "service.log.path が設定されていません",
 	"job %s: log.path is not set": "ジョブ %s: log.path が設定されていません",
 	"a Windows service has no console to log to, so every log needs a file:\n%w": "Windows サービスにはログを出すコンソールがないため、すべてのログにファイルが必要です:\n%w",
@@ -169,21 +154,6 @@ var japanese = map[string]string{
 	"goft could not start: %s":      "goft を開始できませんでした: %s",
 	"goft is running %d job(s): %s": "goft は %d 件のジョブを実行しています: %s",
 	"goft stopped":                  "goft が停止しました",
-	"connect to the service manager: %w (run goft from an administrator's prompt)":           "サービス マネージャーに接続できません: %w（管理者のプロンプトから goft を実行してください）",
-	"a service called %q is already installed (goft service uninstall --name %s removes it)": "%q というサービスは既に登録されています（goft service uninstall --name %s で削除できます）",
-	"Transfers files as configured in %s":                                                    "%s の設定に従ってファイルを転送します",
-	"register service %q: %w":                                                                "サービス %q を登録できません: %w",
-	"set service %q to restart: %w":                                                          "サービス %q の再起動を設定できません: %w",
-	"register event log source %q: %w":                                                       "イベント ログのソース %q を登録できません: %w",
-	"Installed service %q: %s -c %s, as LocalSystem, starting with Windows.":                 "サービス %q を登録しました: %s -c %s を LocalSystem で、Windows の起動時に開始します。",
-	"Start it now with: sc.exe start %s":                                                     "すぐに開始するには: sc.exe start %s",
-	"no service called %q is installed: %w":                                                  "%q というサービスは登録されていません: %w",
-	"Stopping service %q...":                                                                 "サービス %q を停止しています...",
-	"stop service %q: %w":                                                                    "サービス %q を停止できません: %w",
-	"remove service %q: %w":                                                                  "サービス %q を削除できません: %w",
-	"The event log source %q was left in place: %s":                                          "イベント ログのソース %q は削除できませんでした: %s",
-	"Removed service %q.":                                                                    "サービス %q を削除しました。",
-	"service %q did not stop within %s":                                                      "サービス %q が %s 以内に停止しませんでした",
 
 	// goft test.
 	"config":        "設定",
