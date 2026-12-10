@@ -3,10 +3,15 @@
 package cmd
 
 import (
+	"fmt"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
+	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc"
+	"golang.org/x/sys/windows/svc/eventlog"
 )
 
 // serviceManager stands in for the Windows service manager: it runs the
@@ -27,7 +32,8 @@ func manage(t *testing.T, cfgPath string) *serviceManager {
 		done:     make(chan [2]any, 1),
 	}
 	go func() {
-		specific, code := scmHandler{}.Execute([]string{"goft-test"}, m.requests, m.statuses)
+		h := scmHandler{openEvents: func(string) eventWriter { return eventWriter{} }}
+		specific, code := h.Execute([]string{"goft-test"}, m.requests, m.statuses)
 		m.done <- [2]any{specific, code}
 	}()
 	return m
@@ -98,5 +104,65 @@ func TestTheServiceManagerIsToldWhyTheServiceCouldNotStart(t *testing.T) {
 	m := manage(t, f.cfgPath)
 	if specific, code := m.exit(t); !specific || code != 2 {
 		t.Errorf("exit = (%v, %d), want the service's own code 2", specific, code)
+	}
+}
+
+// TestTheServiceRegistersItsEventSource checks that a service registered with
+// sc.exe, which has no event log source, gets one when it starts, and that one
+// already there is left alone.
+//
+// It is opt-in because it writes to the machine's registry, which needs an
+// administrator:
+//
+//	GOFT_EVENTLOG_TEST=1 go test -count=1 ./cmd/ -run EventSource -v
+//
+// The source is named for this test run alone, and removed again whether the
+// test passes or not. It writes one event to the Application log.
+func TestTheServiceRegistersItsEventSource(t *testing.T) {
+	if os.Getenv("GOFT_EVENTLOG_TEST") == "" {
+		t.Skip("set GOFT_EVENTLOG_TEST=1, as an administrator, to let this register an event log source")
+	}
+	source := fmt.Sprintf("goft-selftest-%d", os.Getpid())
+	t.Cleanup(func() { _ = eventlog.Remove(source) })
+
+	events := openEvents(source)
+	if events.log == nil {
+		t.Fatal("the event log could not be opened")
+	}
+	events.Info(eventStarted, "goft event log source test")
+	events.Close()
+
+	const key = `SYSTEM\CurrentControlSet\Services\EventLog\Application\`
+	messageFile := func() string {
+		t.Helper()
+		k, err := registry.OpenKey(registry.LOCAL_MACHINE, key+source, registry.QUERY_VALUE)
+		if err != nil {
+			t.Fatalf("source %s is not registered: %v", source, err)
+		}
+		defer k.Close()
+		file, _, err := k.GetStringValue("EventMessageFile")
+		if err != nil {
+			t.Fatalf("source %s has no message file: %v", source, err)
+		}
+		return file
+	}
+	if file := messageFile(); !strings.HasSuffix(strings.ToLower(file), `\eventcreate.exe`) {
+		t.Errorf("message file = %q, want EventCreate.exe, which shows a message as written", file)
+	}
+
+	// The next start finds the source registered, and leaves it as it is.
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, key+source, registry.SET_VALUE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const mine = `C:\goft-selftest\messages.dll`
+	err = k.SetStringValue("EventMessageFile", mine)
+	k.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	openEvents(source).Close()
+	if file := messageFile(); file != mine {
+		t.Errorf("message file = %q after a second start, want %q left as it was", file, mine)
 	}
 }

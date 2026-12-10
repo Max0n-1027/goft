@@ -122,7 +122,6 @@ the same schema as they are written; see
 | `goft --dry-run` | Lists what would be transferred without transferring anything: for the jobs named by `--run-once`, or every enabled job. |
 | `goft jobs` | Lists the jobs, after checking the configuration as the service would. |
 | `goft test [NAME...]` | Checks the configuration and each job's connection, in the direction the job runs. With no name, every enabled job. |
-| `goft service install` / `uninstall` | Windows only: registers goft as a Windows service, or removes it. See [below](#windows). |
 | `goft schema` | Prints the JSON Schema of the configuration, for an editor to check the files with. See [Checking the configuration with JSON Schema](schema.md). |
 
 `goft jobs` shows each job's direction, whether the service runs it, how often
@@ -194,7 +193,7 @@ the operating system's, held on a file, so a process that dies releases it with
 nothing to clean up.
 
 A job is its name in the file that defines it. A job of the same name in
-another configuration — the second service installed with `--name` below, say
+another configuration — the second service registered [below](#windows), say
 — is another job, and the two do not stop each other; one job file named by two
 configurations is the same job, and only one of them runs it at a time.
 
@@ -245,45 +244,95 @@ journalctl -u goft          # the service log, when it has no path of its own
 
 ## Windows
 
-goft runs as a native Windows service. From an administrator's prompt:
+goft runs as a native Windows service. It has no command of its own to register
+one: like any other program, it is registered with the tools Windows comes
+with — `sc.exe`, or `New-Service` in PowerShell — to run `goft.exe` with `-c`
+and the configuration. Started by the service manager, goft recognises it and
+runs as a service; the same command line typed at a prompt runs in the
+foreground, as it does anywhere else.
+
+From an administrator's Command Prompt:
 
 ```
-goft service install -c C:\ProgramData\goft\goft.yaml
+sc.exe create goft binpath= "C:\goft\goft.exe -c C:\ProgramData\goft\goft.yaml" start= auto
+sc.exe failure goft reset= 86400 actions= restart/60000/restart/60000/restart/60000
+sc.exe failureflag goft 1
 sc.exe start goft
 ```
 
-`install` registers a service called `goft` that:
+`sc.exe` wants a space after each `=` and none before it. This registers a
+service called `goft` that:
 
-- runs this `goft.exe` with the configuration given, made absolute — or the one
-  goft would find without `-c`, which on Windows includes
-  `C:\ProgramData\goft\goft.yaml`;
-- runs as LocalSystem;
-- starts with Windows;
+- runs `goft.exe` with the configuration given. Give both paths in full: a
+  service starts in `C:\Windows\System32`, and a relative path would be taken
+  from there. Without `-c`, goft looks where it always does, which on Windows
+  includes `C:\ProgramData\goft\goft.yaml`;
+- runs as LocalSystem, since `create` names no other account;
+- starts with Windows (`start= auto`; `start= delayed-auto` starts it shortly
+  after the rest of Windows);
 - is restarted a minute after it stops on an error, including a configuration
-  that cannot be loaded. A day without a failure resets the count.
+  that cannot be loaded (`failure`). A day without a failure resets the count.
+  `failureflag 1` is what makes a stop goft reports itself — the status 2 it
+  exits with when it cannot start — count as a failure, and not only a crash.
+
+A path with a space in it, such as `C:\Program Files\goft\goft.exe`, goes in
+quotes of its own, escaped with a backslash:
+
+```
+sc.exe create goft binpath= "\"C:\Program Files\goft\goft.exe\" -c C:\ProgramData\goft\goft.yaml" start= auto
+```
+
+In PowerShell, write `sc.exe` in full — `sc` alone is `Set-Content` there — or
+use PowerShell's own commands, from a prompt run as administrator. It has none
+for the restart settings, so those are `sc.exe` either way:
+
+```powershell
+New-Service goft -BinaryPathName '"C:\Program Files\goft\goft.exe" -c C:\ProgramData\goft\goft.yaml' -StartupType Automatic
+sc.exe failure goft reset= 86400 actions= restart/60000/restart/60000/restart/60000
+sc.exe failureflag goft 1
+Start-Service goft
+```
 
 **Every log must go to a file.** A service has no console, and a log left on
 stdout would be lost without a word, so `service.log.path` and the `log.path`
-of every enabled job are required. `install` checks the configuration — that,
-and everything else — before registering anything, and the service checks it
-again each time it starts.
+of every enabled job are required. The service checks the configuration — that,
+and everything else — each time it starts, and stops again when it fails, with
+the reason in the event log. `goft -c C:\ProgramData\goft\goft.yaml test`
+checks the rest beforehand: the configuration, and each job's connection.
 
 **Starting and stopping are written to the event log**, under the Application
 log with the service's name as the source: id 1 when every job has started,
 naming them; id 2 when it stopped; id 3, with the reason, when it could not
 start. That is the first place to look when `sc.exe start` succeeds but the
-service stops again.
+service stops again. The service manager records the stop in the System log as
+well, as event 7024, but it reads goft's exit status 2 as a Windows error
+number and says that a file could not be found; the reason is in event 3. goft
+registers the source the first time the service starts. A service that runs as an account that is not an administrator cannot
+register it, and Event Viewer shows its events behind a note that their
+description cannot be found.
+
+To stop the service and remove it:
 
 ```
 sc.exe stop goft
-goft service uninstall          # stops it first if it is running
+sc.exe delete goft
 ```
 
-`--name` installs, or removes, a service under another name, for a second
-configuration on the same machine:
+PowerShell has `Stop-Service goft`, and from PowerShell 6 on
+`Remove-Service goft`. Stop the service before replacing `goft.exe` with a new
+version, too: Windows does not let a running program's file be replaced. The
+event log source outlives the service, so that the events it wrote stay
+readable; to remove it as well:
 
 ```
-goft service install --name goft-test -c C:\ProgramData\goft\test.yaml
+reg delete HKLM\SYSTEM\CurrentControlSet\Services\EventLog\Application\goft /f
+```
+
+A second configuration on the same machine is a second service, under another
+name, which is also the source of its events:
+
+```
+sc.exe create goft-test binpath= "C:\goft\goft.exe -c C:\ProgramData\goft\test.yaml" start= auto
 ```
 
 **LocalSystem has a home of its own**, `C:\Windows\System32\config\systemprofile`,
@@ -293,6 +342,12 @@ run the service as another account: in `services.msc` under *Log On*, or with
 `sc.exe config goft obj= .\svc-transfer password= ...`. See
 [Authenticating with ssh-agent](ssh-agent.md#jobs-run-as-a-service) for the
 agent.
+
+**Upgrading from v0.4.** Until v0.4, `goft service install` registered the
+service and `goft service uninstall` removed it. Both are gone. A service
+registered with them goes on working as it is: it runs `goft.exe -c` and the
+configuration with the restart settings above, the same as one registered with
+`sc.exe`, and `sc.exe delete` removes it.
 
 ## Moving from one job per file
 

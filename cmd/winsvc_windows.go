@@ -5,22 +5,17 @@ package cmd
 import (
 	"context"
 	"errors"
-	"fmt"
-	"io"
-	"os"
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/eventlog"
-	"golang.org/x/sys/windows/svc/mgr"
 
 	"github.com/Max0n-1027/goft/internal/i18n"
 )
 
-// defaultServiceName is the name goft service install registers unless told
-// otherwise.
+// defaultServiceName is the service's name when the service manager does not
+// give one, which for a service registered in the usual way it always does.
 const defaultServiceName = "goft"
 
 // Event ids written to the Windows event log.
@@ -38,44 +33,6 @@ const (
 	stopCheckpoint = 5 * time.Second
 )
 
-var flagServiceName string
-
-var serviceCmd = &cobra.Command{
-	Use:   "service",
-	Short: i18n.N("Install goft as a Windows service, or remove it"),
-	Args:  cobra.NoArgs,
-}
-
-var serviceInstallCmd = &cobra.Command{
-	Use:   "install",
-	Short: i18n.N("Register goft as a Windows service that starts with Windows"),
-	Long: i18n.N("Register goft as a Windows service that starts with Windows.\n\n" +
-		"The service runs this executable as LocalSystem with the configuration\n" +
-		"--config names, or the one goft would find, and is restarted a minute after\n" +
-		"it stops on an error. A service has no console, so every log must go to a\n" +
-		"file; the configuration is checked for that, and for everything else, before\n" +
-		"anything is registered. Run it from an administrator's prompt."),
-	Args: cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, _ []string) error {
-		return installService(cmd.OutOrStdout(), flagServiceName)
-	},
-}
-
-var serviceUninstallCmd = &cobra.Command{
-	Use:   "uninstall",
-	Short: i18n.N("Stop the Windows service if it is running, and remove it"),
-	Args:  cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, _ []string) error {
-		return uninstallService(cmd.OutOrStdout(), flagServiceName)
-	},
-}
-
-func init() {
-	serviceCmd.PersistentFlags().StringVar(&flagServiceName, "name", defaultServiceName, i18n.N("name of the Windows service"))
-	serviceCmd.AddCommand(serviceInstallCmd, serviceUninstallCmd)
-	rootCmd.AddCommand(serviceCmd)
-}
-
 // underServiceManager reports whether goft was started by the Windows service
 // manager.
 func underServiceManager() bool {
@@ -86,28 +43,37 @@ func underServiceManager() bool {
 // runUnderServiceManager runs the service on behalf of the Windows service
 // manager, until it is told to stop.
 //
-// The name given to svc.Run does not matter for a service in a process of its
-// own; the one the service was installed under arrives in Execute.
+// goft has no command of its own to register the service: it is registered
+// with sc.exe create or New-Service like any other, to run goft.exe with -c
+// and the configuration, and goft recognises the service manager when it is
+// started by it. The name given to svc.Run does not matter for a service in a
+// process of its own; the one the service was registered under arrives in
+// Execute.
 func runUnderServiceManager() error {
-	if err := svc.Run(defaultServiceName, scmHandler{}); err != nil {
+	if err := svc.Run(defaultServiceName, scmHandler{openEvents: openEvents}); err != nil {
 		return startupError(err)
 	}
 	return nil
 }
 
 // scmHandler answers the service manager.
-type scmHandler struct{}
+type scmHandler struct {
+	// openEvents opens the event log the service reports to. The tests give
+	// one that writes nothing, so that running them as an administrator does
+	// not register an event log source on the machine.
+	openEvents func(source string) eventWriter
+}
 
 // Execute starts the jobs, reports the service running once every one of
 // them has started, and stops them when asked. Starting and stopping are
 // written to the event log, where an administrator looks first; what the jobs
 // do goes to their own logs.
-func (scmHandler) Execute(args []string, r <-chan svc.ChangeRequest, s chan<- svc.Status) (bool, uint32) {
+func (h scmHandler) Execute(args []string, r <-chan svc.ChangeRequest, s chan<- svc.Status) (bool, uint32) {
 	name := defaultServiceName
 	if len(args) > 0 && args[0] != "" {
 		name = args[0]
 	}
-	events := openEvents(name)
+	events := h.openEvents(name)
 	defer events.Close()
 
 	s <- svc.Status{State: svc.StartPending}
@@ -183,7 +149,10 @@ func (scmHandler) Execute(args []string, r <-chan svc.ChangeRequest, s chan<- sv
 // service that cannot report its start is no reason not to start.
 type eventWriter struct{ log *eventlog.Log }
 
+// openEvents opens the Application event log with source, the service's name,
+// as the source, registering the source first if need be.
 func openEvents(source string) eventWriter {
+	registerEventSource(source)
 	l, err := eventlog.Open(source)
 	if err != nil {
 		return eventWriter{}
@@ -209,122 +178,17 @@ func (e eventWriter) Close() {
 	}
 }
 
-// installService registers goft with the service manager, set to start with
-// Windows and to be restarted after it stops on an error, and registers the
-// event log source it reports under.
-func installService(out io.Writer, name string) error {
-	cfg, err := loadConfig()
-	if err != nil {
-		return startupError(err)
-	}
-	if err := requireLogFiles(cfg); err != nil {
-		return startupError(err)
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return startupError(err)
-	}
-
-	m, err := mgr.Connect()
-	if err != nil {
-		return startupError(i18n.Errorf("connect to the service manager: %w (run goft from an administrator's prompt)", err))
-	}
-	defer m.Disconnect()
-	if s, err := m.OpenService(name); err == nil {
-		s.Close()
-		return startupError(i18n.Errorf("a service called %q is already installed (goft service uninstall --name %s removes it)", name, name))
-	}
-
-	display := "goft"
-	if name != defaultServiceName {
-		display = "goft (" + name + ")"
-	}
-	s, err := m.CreateService(name, exe, mgr.Config{
-		DisplayName: display,
-		Description: tr.Sprintf("Transfers files as configured in %s", cfg.SourceFile),
-		StartType:   mgr.StartAutomatic,
-	}, "-c", cfg.SourceFile)
-	if err != nil {
-		return startupError(i18n.Errorf("register service %q: %w", name, err))
-	}
-	defer s.Close()
-	undo := func(err error) error {
-		_ = s.Delete()
-		return startupError(err)
-	}
-
-	// Restarted a minute after any stop on an error, including one where the
-	// process exited by itself with a failure code, as a configuration that
-	// cannot be loaded makes it do. A day without one starts the count again.
-	restart := mgr.RecoveryAction{Type: mgr.ServiceRestart, Delay: time.Minute}
-	if err := s.SetRecoveryActions([]mgr.RecoveryAction{restart, restart, restart}, uint32((24 * time.Hour).Seconds())); err != nil {
-		return undo(i18n.Errorf("set service %q to restart: %w", name, err))
-	}
-	if err := s.SetRecoveryActionsOnNonCrashFailures(true); err != nil {
-		return undo(i18n.Errorf("set service %q to restart: %w", name, err))
-	}
-
-	// A source left from an earlier install would make registering it fail.
-	_ = eventlog.Remove(name)
-	if err := eventlog.InstallAsEventCreate(name, eventlog.Error|eventlog.Warning|eventlog.Info); err != nil {
-		return undo(i18n.Errorf("register event log source %q: %w", name, err))
-	}
-
-	fmt.Fprintln(out, tr.Sprintf("Installed service %q: %s -c %s, as LocalSystem, starting with Windows.", name, exe, cfg.SourceFile))
-	fmt.Fprintln(out, tr.Sprintf("Start it now with: sc.exe start %s", name))
-	return nil
-}
-
-// uninstallService stops the service if it is running, then removes it and
-// its event log source.
-func uninstallService(out io.Writer, name string) error {
-	m, err := mgr.Connect()
-	if err != nil {
-		return startupError(i18n.Errorf("connect to the service manager: %w (run goft from an administrator's prompt)", err))
-	}
-	defer m.Disconnect()
-	s, err := m.OpenService(name)
-	if err != nil {
-		return startupError(i18n.Errorf("no service called %q is installed: %w", name, err))
-	}
-	defer s.Close()
-
-	if st, err := s.Query(); err == nil && st.State != svc.Stopped {
-		fmt.Fprintln(out, tr.Sprintf("Stopping service %q...", name))
-		if st.State != svc.StopPending {
-			if _, err := s.Control(svc.Stop); err != nil {
-				return startupError(i18n.Errorf("stop service %q: %w", name, err))
-			}
-		}
-		if err := waitStopped(s, name, 2*time.Minute); err != nil {
-			return startupError(err)
-		}
-	}
-
-	if err := s.Delete(); err != nil {
-		return startupError(i18n.Errorf("remove service %q: %w", name, err))
-	}
-	if err := eventlog.Remove(name); err != nil {
-		fmt.Fprintln(out, tr.Sprintf("The event log source %q was left in place: %s", name, tr.Error(err)))
-	}
-	fmt.Fprintln(out, tr.Sprintf("Removed service %q.", name))
-	return nil
-}
-
-// waitStopped waits for the service to report itself stopped.
-func waitStopped(s *mgr.Service, name string, limit time.Duration) error {
-	deadline := time.Now().Add(limit)
-	for {
-		st, err := s.Query()
-		if err != nil {
-			return i18n.Errorf("stop service %q: %w", name, err)
-		}
-		if st.State == svc.Stopped {
-			return nil
-		}
-		if time.Now().After(deadline) {
-			return i18n.Errorf("service %q did not stop within %s", name, limit)
-		}
-		time.Sleep(300 * time.Millisecond)
-	}
+// registerEventSource registers source with the Application event log, with
+// EventCreate.exe, which every Windows has, as its message file: that is what
+// lets Event Viewer show a message as goft wrote it rather than behind a note
+// that its description cannot be found.
+//
+// A service registered with sc.exe has no source until its first start, when
+// goft registers it. Registering needs an administrator, which LocalSystem is;
+// a service that runs as an account that is not writes its events all the
+// same, with that note. A source already registered is left as it is — Install
+// refuses to touch one — and it outlives the service, so that the events it
+// wrote stay readable.
+func registerEventSource(source string) {
+	_ = eventlog.InstallAsEventCreate(source, eventlog.Error|eventlog.Warning|eventlog.Info)
 }

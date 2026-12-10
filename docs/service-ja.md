@@ -95,7 +95,6 @@ jobs:
 | `goft --dry-run` | 何も転送せずに、転送対象の一覧を出します。対象は `--run-once` で指定したジョブ、指定がなければ有効なジョブすべてです。 |
 | `goft jobs` | サービスと同じように設定を検査したうえで、ジョブの一覧を出します。 |
 | `goft test [NAME...]` | 設定と各ジョブの接続を、ジョブが実際に動く方向で確認します。名前を指定しなければ有効なジョブすべてです。 |
-| `goft service install` / `uninstall` | Windows のみ。goft を Windows サービスとして登録、または削除します。[後述](#windows)。 |
 | `goft schema` | 設定の JSON Schema を出力します。エディタでファイルを検証するのに使います。[設定を JSON Schema で検証する](schema-ja.md) を参照してください。 |
 
 `goft jobs` は、各ジョブの方向、サービスが動かすかどうか、ファイルを探す間隔、どこからどこへ転送するかを表示します。
@@ -143,7 +142,7 @@ goft: ジョブ "invoice-upload": 別の goft プロセスが実行中です（p
 
 ジョブのどれか1つでもロックされていれば、サービスはまったく起動しません。ロックはファイルに対して OS が持つものなので、プロセスが落ちれば解放され、後片付けは不要です。
 
-ジョブは「それを定義しているファイルの中の名前」で区別します。別の設定にある同じ名前のジョブ（後述の `--name` で登録した2つ目のサービスなど）は別のジョブなので、互いを妨げません。一方、2つの設定が同じジョブファイルを読み込んでいれば同じジョブなので、同時に実行できるのはどちらか一方だけです。
+ジョブは「それを定義しているファイルの中の名前」で区別します。別の設定にある同じ名前のジョブ（[後述](#windows)の2つ目のサービスなど）は別のジョブなので、互いを妨げません。一方、2つの設定が同じジョブファイルを読み込んでいれば同じジョブなので、同時に実行できるのはどちらか一方だけです。
 
 ロックは `service.lock_dir` に置きます。既定は次のとおりです。
 
@@ -184,36 +183,65 @@ journalctl -u goft          # サービスのログに path がない場合
 
 ## Windows
 
-goft はネイティブの Windows サービスとして動きます。管理者のプロンプトから次を実行します。
+goft はネイティブの Windows サービスとして動きます。サービスを登録するための goft のコマンドはありません。ほかのプログラムと同じく、Windows に付属するツール（`sc.exe`、または PowerShell の `New-Service`）で、`goft.exe` を `-c` と設定ファイルを付けて実行するサービスとして登録します。goft はサービス マネージャーから起動されたことを自分で判別して、サービスとして動きます。同じコマンドラインをプロンプトで実行すれば、他の OS と同じくフォアグラウンドで動きます。
+
+管理者のコマンド プロンプトから次を実行します。
 
 ```
-goft service install -c C:\ProgramData\goft\goft.yaml
+sc.exe create goft binpath= "C:\goft\goft.exe -c C:\ProgramData\goft\goft.yaml" start= auto
+sc.exe failure goft reset= 86400 actions= restart/60000/restart/60000/restart/60000
+sc.exe failureflag goft 1
 sc.exe start goft
 ```
 
-`install` は `goft` という名前のサービスを次のように登録します。
+`sc.exe` では、各 `=` の後ろに空白を1つ入れ、前には入れません。これで `goft` という名前のサービスが次のように登録されます。
 
-- この `goft.exe` を、指定した設定（絶対パスにしたもの）で実行します。`-c` がなければ goft が見つける設定を使います。Windows ではその候補に `C:\ProgramData\goft\goft.yaml` が含まれます
-- LocalSystem で実行します
-- Windows の起動時に開始します
-- エラーで止まった場合は 1 分後に再起動します。設定を読み込めなかった場合も含みます。1日失敗がなければ回数はリセットされます
+- `goft.exe` を指定した設定で実行します。パスはどちらも絶対パスで書いてください。サービスは `C:\Windows\System32` で開始するので、相対パスはそこを基準に解釈されます。`-c` がなければ goft はいつもの場所から設定を探します。Windows ではその候補に `C:\ProgramData\goft\goft.yaml` が含まれます
+- `create` で別のアカウントを指定していないので、LocalSystem で実行します
+- Windows の起動時に開始します（`start= auto`。`start= delayed-auto` にすると、Windows のほかの部分が起動した少し後に開始します）
+- エラーで止まった場合は 1 分後に再起動します（`failure`）。設定を読み込めなかった場合も含みます。1日失敗がなければ回数はリセットされます。`failureflag 1` は、クラッシュだけでなく goft が自分で報告した停止（開始できなかったときの終了コード 2）も失敗として数えるための設定です
 
-**ログはすべてファイルに出す必要があります。** サービスにはコンソールがなく、標準出力に残したログは何の知らせもなく失われるため、`service.log.path` と、有効なすべてのジョブの `log.path` が必須です。`install` は登録する前に、これを含めて設定全体を検査します。サービスも開始するたびに改めて検査します。
+`C:\Program Files\goft\goft.exe` のように空白を含むパスは、バックスラッシュでエスケープした引用符で囲みます。
 
-**開始と停止はイベント ログに記録されます。** Application ログに、サービス名をソースとして書きます。すべてのジョブが開始したときは ID 1（ジョブ名を含む）、停止したときは ID 2、開始できなかったときは理由とともに ID 3 です。`sc.exe start` は成功したのにサービスがまた止まってしまう場合は、まずここを確認してください。
+```
+sc.exe create goft binpath= "\"C:\Program Files\goft\goft.exe\" -c C:\ProgramData\goft\goft.yaml" start= auto
+```
+
+PowerShell では `sc.exe` を省略せずに書いてください（`sc` だけだと `Set-Content` になります）。PowerShell のコマンドを使う場合は、管理者として実行したプロンプトから次のようにします。再起動の設定には PowerShell のコマンドがないため、どちらの場合も `sc.exe` を使います。
+
+```powershell
+New-Service goft -BinaryPathName '"C:\Program Files\goft\goft.exe" -c C:\ProgramData\goft\goft.yaml' -StartupType Automatic
+sc.exe failure goft reset= 86400 actions= restart/60000/restart/60000/restart/60000
+sc.exe failureflag goft 1
+Start-Service goft
+```
+
+**ログはすべてファイルに出す必要があります。** サービスにはコンソールがなく、標準出力に残したログは何の知らせもなく失われるため、`service.log.path` と、有効なすべてのジョブの `log.path` が必須です。サービスは開始するたびに、これを含めて設定全体を検査し、問題があればイベント ログに理由を書いて止まります。それ以外の点（設定と各ジョブの接続）は、`goft -c C:\ProgramData\goft\goft.yaml test` で事前に確認できます。
+
+**開始と停止はイベント ログに記録されます。** Application ログに、サービス名をソースとして書きます。すべてのジョブが開始したときは ID 1（ジョブ名を含む）、停止したときは ID 2、開始できなかったときは理由とともに ID 3 です。`sc.exe start` は成功したのにサービスがまた止まってしまう場合は、まずここを確認してください。サービス マネージャーもシステム ログにイベント 7024 として停止を記録しますが、goft の終了コード 2 を Windows のエラー番号として解釈するため「指定されたファイルが見つかりません」と表示されます。本当の理由はイベント ID 3 にあります。ソースは、サービスが初めて開始したときに goft が登録します。管理者ではないアカウントで動くサービスは登録できないため、イベント ビューアーではイベントの本文の前に「説明が見つかりません」という前置きが付きます。
+
+サービスを止めて削除するには、次を実行します。
 
 ```
 sc.exe stop goft
-goft service uninstall          # 実行中なら先に止めます
+sc.exe delete goft
 ```
 
-`--name` を指定すると別の名前でサービスを登録・削除できます。同じマシンで2つ目の設定を動かす場合に使います。
+PowerShell では `Stop-Service goft`、PowerShell 6 以降なら `Remove-Service goft` も使えます。`goft.exe` を新しい版に置き換えるときも、先にサービスを止めてください。Windows では実行中のプログラムのファイルを置き換えられません。イベント ログのソースは、書いたイベントを読めるように、サービスを削除しても残ります。ソースも削除するには次を実行します。
 
 ```
-goft service install --name goft-test -c C:\ProgramData\goft\test.yaml
+reg delete HKLM\SYSTEM\CurrentControlSet\Services\EventLog\Application\goft /f
+```
+
+同じマシンで2つ目の設定を動かすには、別の名前で2つ目のサービスを登録します。その名前がイベントのソースにもなります。
+
+```
+sc.exe create goft-test binpath= "C:\goft\goft.exe -c C:\ProgramData\goft\test.yaml" start= auto
 ```
 
 **LocalSystem には専用のホーム**（`C:\Windows\System32\config\systemprofile`）があるので、そこから見える `~\.ssh`、`%USERPROFILE%\.netrc`、資格情報マネージャーのエントリは管理者のものではありません。鍵や known_hosts のファイルは絶対パスで指定するか、サービスを別のアカウントで動かしてください。`services.msc` の［ログオン］タブ、または `sc.exe config goft obj= .\svc-transfer password= ...` で変更できます。エージェントについては [ssh-agent で認証する](ssh-agent-ja.md#サービスとして動かすジョブ) を参照してください。
+
+**v0.4 からの移行。** v0.4 までは `goft service install` でサービスを登録し、`goft service uninstall` で削除していました。この2つのコマンドは廃止しました。これらで登録したサービスは、そのまま動き続けます。上の再起動の設定付きで `goft.exe -c 設定ファイル` を実行するもので、`sc.exe` で登録したものと同じです。削除は `sc.exe delete` で行えます。
 
 ## 1ファイル1ジョブの形式からの移行
 

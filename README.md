@@ -195,11 +195,12 @@ Restart=always
 RestartSec=60
 ```
 
-On Windows goft is a native service, registered from an administrator's
-prompt; every log has to go to a file there, since a service has no console:
+On Windows goft is a native service, registered like any other with `sc.exe`
+from an administrator's prompt; every log has to go to a file there, since a
+service has no console:
 
 ```
-goft service install -c C:\ProgramData\goft\goft.yaml
+sc.exe create goft binpath= "C:\goft\goft.exe -c C:\ProgramData\goft\goft.yaml" start= auto
 sc.exe start goft
 ```
 
@@ -424,14 +425,18 @@ where the service is not running.
 The Windows service is tested without the service manager: the tests drive
 goft's handler the way the manager does — start, interrogate, stop — and check
 the states it reports, and the exit code of a start that fails. Registering a
-service needs an administrator, so `goft service install` and `uninstall` are
-left to a manual check.
+service with `sc.exe` and starting it under the manager needs an administrator,
+so that is left to a manual check.
 
-One test is opt-in, because it writes to the credential store of whoever runs
-it. It registers an entry under a host no job would use and removes it again:
+Two tests are opt-in, because they change the machine they run on. One writes
+to the credential store of whoever runs it: it registers an entry under a host
+no job would use and removes it again. The other registers an event log source,
+as the service does when it first starts, which needs an administrator, and
+removes it again:
 
 ```bash
 GOFT_WINCRED_TEST=1 go test -count=1 ./internal/fsys/ -run Credential -v
+GOFT_EVENTLOG_TEST=1 go test -count=1 ./cmd/ -run EventSource -v
 ```
 
 ## Exit codes
