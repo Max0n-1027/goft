@@ -838,3 +838,23 @@ remote:
 		}
 	}
 }
+
+func TestWarningsFlagDeletionWithoutALimit(t *testing.T) {
+	cfg := validJob(t.TempDir())
+	cfg.DeleteExtraneous = true
+	has := func() bool {
+		for _, w := range Warnings(cfg) {
+			if strings.Contains(w.String(), "delete_extraneous has no max_delete") {
+				return true
+			}
+		}
+		return false
+	}
+	if !has() {
+		t.Errorf("Warnings() = %v, want deletion without a limit pointed out", Warnings(cfg))
+	}
+	cfg.MaxDelete = 100
+	if has() {
+		t.Error("the warning stays with max_delete set")
+	}
+}

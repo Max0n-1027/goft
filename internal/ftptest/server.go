@@ -43,6 +43,24 @@ func Start(t *testing.T, root string) config.Remote {
 	return start(t, &driver{root: root, required: ftpserver.ClearOrEncrypted})
 }
 
+// Plain describes what a server started by [StartPlain] leaves out, to answer
+// as a plainer server does.
+type Plain struct {
+	// NoMLSx leaves out MLSD and MLST, as vsftpd does: a listing then gives a
+	// file's time to the minute, or only the day for an older file, and only
+	// MDTM gives it to the second.
+	NoMLSx bool
+	// NoMFMT leaves out MFMT. This server does not take MDTM given a time,
+	// which vsftpd does, so nothing then sets a file's time.
+	NoMFMT bool
+}
+
+// StartPlain is [Start] with the features p says left out.
+func StartPlain(t *testing.T, root string, p Plain) config.Remote {
+	t.Helper()
+	return start(t, &driver{root: root, required: ftpserver.ClearOrEncrypted, plain: p})
+}
+
 // TLSMode is how a server started by [StartTLS] speaks TLS.
 type TLSMode int
 
@@ -220,6 +238,8 @@ type driver struct {
 	writeDelay time.Duration
 	// lateTickets has tls send its session tickets late; see [lateTickets].
 	lateTickets bool
+	// plain leaves features out; see [Plain].
+	plain Plain
 }
 
 func (d *driver) GetSettings() (*ftpserver.Settings, error) {
@@ -230,6 +250,9 @@ func (d *driver) GetSettings() (*ftpserver.Settings, error) {
 		// so any free port will do.
 		PassiveTransferPortRange: nil,
 		TLSRequired:              d.required,
+		DisableMLSD:              d.plain.NoMLSx,
+		DisableMLST:              d.plain.NoMLSx,
+		DisableMFMT:              d.plain.NoMFMT,
 	}, nil
 }
 

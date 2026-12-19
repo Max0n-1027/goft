@@ -19,10 +19,11 @@ import (
 type destIndex struct {
 	caseInsensitive bool
 
-	// files maps a directory to its entries and their sizes. When the
-	// destination folds case a second, lower-cased map is kept alongside.
-	files  map[string]map[string]int64
-	folded map[string]map[string]int64
+	// files maps a directory to its entries, with the size and the time each
+	// was listed with. When the destination folds case a second, lower-cased
+	// map is kept alongside.
+	files  map[string]map[string]fsys.FileInfo
+	folded map[string]map[string]fsys.FileInfo
 
 	mu      sync.Mutex
 	missing map[string]bool // directories that do not exist yet
@@ -32,8 +33,8 @@ type destIndex struct {
 func buildDestIndex(ctx context.Context, dst fsys.FS, dirs []string) (*destIndex, error) {
 	idx := &destIndex{
 		caseInsensitive: dst.CaseInsensitive(),
-		files:           map[string]map[string]int64{},
-		folded:          map[string]map[string]int64{},
+		files:           map[string]map[string]fsys.FileInfo{},
+		folded:          map[string]map[string]fsys.FileInfo{},
 		missing:         map[string]bool{},
 		created:         map[string]bool{},
 	}
@@ -46,18 +47,19 @@ func buildDestIndex(ctx context.Context, dst fsys.FS, dirs []string) (*destIndex
 			}
 			return nil, err
 		}
-		byName := make(map[string]int64, len(entries))
-		var folded map[string]int64
+		byName := make(map[string]fsys.FileInfo, len(entries))
+		var folded map[string]fsys.FileInfo
 		if idx.caseInsensitive {
-			folded = make(map[string]int64, len(entries))
+			folded = make(map[string]fsys.FileInfo, len(entries))
 		}
 		for _, e := range entries {
 			if e.IsDir {
 				continue
 			}
-			byName[e.Name] = e.Size
+			info := fsys.FileInfo{Size: e.Size, ModTime: e.ModTime}
+			byName[e.Name] = info
 			if folded != nil {
-				folded[strings.ToLower(e.Name)] = e.Size
+				folded[strings.ToLower(e.Name)] = info
 			}
 		}
 		idx.files[dir] = byName
@@ -68,27 +70,28 @@ func buildDestIndex(ctx context.Context, dst fsys.FS, dirs []string) (*destIndex
 	return idx, nil
 }
 
-// lookup reports the size of an existing destination file.
+// lookup reports the size and time an existing destination file was listed
+// with.
 //
 // Because the index is built from listings rather than from Stat, the operating
 // system no longer resolves case for us. On destinations that fold case an
 // exact miss is retried against the lower-cased names, so that FOO.CSV is
 // recognised when foo.csv is being sent.
-func (d *destIndex) lookup(dir, name string) (int64, bool) {
+func (d *destIndex) lookup(dir, name string) (fsys.FileInfo, bool) {
 	if byName, ok := d.files[dir]; ok {
-		if size, ok := byName[name]; ok {
-			return size, true
+		if info, ok := byName[name]; ok {
+			return info, true
 		}
 	}
 	if !d.caseInsensitive {
-		return 0, false
+		return fsys.FileInfo{}, false
 	}
 	if folded, ok := d.folded[dir]; ok {
-		if size, ok := folded[strings.ToLower(name)]; ok {
-			return size, true
+		if info, ok := folded[strings.ToLower(name)]; ok {
+			return info, true
 		}
 	}
-	return 0, false
+	return fsys.FileInfo{}, false
 }
 
 // ensureDir creates dir on the destination the first time it is needed.

@@ -5,7 +5,6 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"os"
@@ -91,7 +90,7 @@ func newSFTP(ctx context.Context, r config.Remote) (FS, error) {
 
 	return &sftpFS{
 		root:   r.Path,
-		desc:   fmt.Sprintf("sftp://%s%s", addr, r.Path),
+		desc:   location("sftp", addr, r.Path),
 		client: client,
 		conn:   conn,
 	}, nil
@@ -357,6 +356,17 @@ func (s *sftpFS) Rename(_ context.Context, from, to string) error {
 func (s *sftpFS) Remove(_ context.Context, name string) error {
 	return s.client.Remove(s.abs(name))
 }
+
+// SetModTime implements FS. Version 3 of the protocol, which is what servers
+// speak, carries whole seconds, and sets the access time with the
+// modification time.
+func (s *sftpFS) SetModTime(_ context.Context, name string, t time.Time) error {
+	return s.client.Chtimes(s.abs(name), t, t)
+}
+
+// ListsExactTimes implements FS: a listing carries the same attributes as a
+// stat.
+func (s *sftpFS) ListsExactTimes() bool { return true }
 
 // abort drops the connection under whatever is waiting on it.
 func (s *sftpFS) abort() { _ = s.conn.Close() }

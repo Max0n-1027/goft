@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"path"
 	"path/filepath"
-	"time"
 
 	"github.com/cespare/xxhash/v2"
 
@@ -67,12 +66,7 @@ func (e *Engine) pause(ctx context.Context, attempt int, path string, cause erro
 		"retry_in_ms", wait.Milliseconds(),
 		logging.KeyError, cause.Error())
 
-	select {
-	case <-ctx.Done():
-		return false
-	case <-time.After(wait):
-		return true
-	}
+	return sleep(ctx, wait)
 }
 
 // transfer handles one file end to end and never returns an error: a failure is
@@ -104,11 +98,15 @@ func (e *Engine) transfer(ctx context.Context, c *conn, t target, idx *destIndex
 		return fail(err)
 	}
 
-	switch decision, cmp, err := e.decideExisting(ctx, c, t, idx, dir, base); {
+	switch decision, cmp, err := e.decideExisting(ctx, c, &t, idx, dir, base); {
 	case err != nil:
 		return fail(err)
 	case decision == skipExisting:
 		res.Outcome, res.Reason = Skipped, ReasonAlreadyExists
+		return finish(res)
+	case decision == skipUnchanged:
+		// update needs post_action none, so there is nothing more to do.
+		res.Outcome, res.Reason = Skipped, ReasonUnchanged
 		return finish(res)
 	case decision == skipIdentical:
 		// Already there and byte for byte the same, so the transfer is complete
@@ -184,6 +182,19 @@ func (e *Engine) transfer(ctx context.Context, c *conn, t target, idx *destIndex
 	}
 	res.DstHash = dstHash
 
+	if e.cfg.OnExists == config.OnExistsUpdate {
+		// The copy takes the source's time, which is how the next cycle knows
+		// it is unchanged without reading either file. It is set before the
+		// rename, so the file never stands under its real name without it.
+		err := e.step(ctx, name, "mtime", func() error {
+			return c.dst.SetModTime(ctx, tmp, t.modTime)
+		})
+		if err != nil {
+			e.discard(ctx, c.dst, tmp)
+			return fail(err)
+		}
+	}
+
 	var skipped bool
 	err = e.step(ctx, name, "rename", func() error {
 		var err error
@@ -231,6 +242,9 @@ const (
 	skipExisting
 	// skipIdentical means the destination already holds these bytes.
 	skipIdentical
+	// skipUnchanged means on_exists: update found the copy the same size and
+	// modification time as the source.
+	skipUnchanged
 )
 
 // decideExisting settles what to do about a name that is already taken.
@@ -238,8 +252,11 @@ const (
 // The answer comes from the listing taken at the start of the cycle rather than
 // from a Stat per file, which is what keeps a directory of already-transferred
 // files from costing a round trip each on every pass.
-func (e *Engine) decideExisting(ctx context.Context, c *conn, t target, idx *destIndex, dir, base string) (existingDecision, verify.Comparison, error) {
-	dstSize, exists := idx.lookup(dir, base)
+func (e *Engine) decideExisting(ctx context.Context, c *conn, t *target, idx *destIndex, dir, base string) (existingDecision, verify.Comparison, error) {
+	if e.cfg.OnExists == config.OnExistsUpdate {
+		return e.decideUpdate(ctx, c, t, idx)
+	}
+	have, exists := idx.lookup(dir, base)
 	if !exists {
 		return proceed, verify.Comparison{}, nil
 	}
@@ -251,7 +268,7 @@ func (e *Engine) decideExisting(ctx context.Context, c *conn, t target, idx *des
 	var cmp verify.Comparison
 	err := e.step(ctx, name, "compare", func() error {
 		var err error
-		cmp, err = verify.Identical(ctx, e.cfg.Verify, c.src, name, t.file.Size, c.dst, name, dstSize)
+		cmp, err = verify.Identical(ctx, e.cfg.Verify, c.src, name, t.file.Size, c.dst, name, have.Size)
 		return err
 	})
 	switch {
@@ -261,6 +278,31 @@ func (e *Engine) decideExisting(ctx context.Context, c *conn, t target, idx *des
 		return skipIdentical, cmp, nil
 	default:
 		return proceed, cmp, nil
+	}
+}
+
+// decideUpdate is decideExisting for on_exists: update.
+//
+// A file reaches a worker decided — compared before the transfers and found
+// new or changed — unless that comparison could not be made. Then it is made
+// here, where a failure is this file's alone.
+func (e *Engine) decideUpdate(ctx context.Context, c *conn, t *target, idx *destIndex) (existingDecision, verify.Comparison, error) {
+	if t.decided {
+		return proceed, verify.Comparison{}, nil
+	}
+	var same bool
+	err := e.step(ctx, t.file.Path, "compare", func() error {
+		var err error
+		same, err = e.compareUpdate(ctx, c.src, c.dst, idx, t)
+		return err
+	})
+	switch {
+	case err != nil:
+		return proceed, verify.Comparison{}, err
+	case same:
+		return skipUnchanged, verify.Comparison{}, nil
+	default:
+		return proceed, verify.Comparison{}, nil
 	}
 }
 
@@ -418,7 +460,17 @@ func (e *Engine) report(ctx context.Context, c *Collector, r Result) {
 	defer e.reportMu.Unlock()
 
 	c.Add(r)
+	e.logResult(ctx, r)
+	if e.opts.OnResult != nil {
+		e.opts.OnResult(r)
+	}
+}
 
+// logResult writes the transfer record for r.
+func (e *Engine) logResult(ctx context.Context, r Result) {
+	if !e.log.Enabled(ctx, r.Level()) {
+		return
+	}
 	// Which parameters a transfer record carries is configuration; the level
 	// only decides which records are written at all.
 	attrs := []any{logging.KeyEvent, logging.EventTransfer}
@@ -458,10 +510,6 @@ func (e *Engine) report(ctx context.Context, c *Collector, r Result) {
 	}
 
 	e.log.Log(ctx, r.Level(), "transfer", attrs...)
-
-	if e.opts.OnResult != nil {
-		e.opts.OnResult(r)
-	}
 }
 
 // source and destination render a file's two ends in full.

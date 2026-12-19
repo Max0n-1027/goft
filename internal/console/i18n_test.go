@@ -100,3 +100,29 @@ func TestAnUnknownReasonIsShownAsItIs(t *testing.T) {
 		t.Errorf("output = %q, want the reason shown as the engine gave it", buf.String())
 	}
 }
+
+func TestTheConsoleSpeaksJapaneseAboutKeepingACopyInStep(t *testing.T) {
+	var buf bytes.Buffer
+	c := newJapaneseConsole(&buf, slog.LevelDebug)
+	c.Plan(engine.Plan{DryRun: true, Deletes: []scan.File{{Path: "old.csv", Size: 3}}})
+	c.Result(engine.Result{Index: 1, Total: 1, Path: "a.csv", Outcome: engine.Skipped, Reason: engine.ReasonUnchanged})
+	c.Deleted(engine.Deletion{Path: "old.csv", Size: 3})
+	c.Summary(engine.Summary{PlannedOnly: true, Deleted: 1, Unchanged: 2})
+	c.Summary(engine.Summary{Deleted: 1, DeletedDirs: 1})
+	c.Summary(engine.Summary{DeleteRefused: 3, DeleteLimit: 2})
+
+	out := buf.String()
+	for _, want := range []string{
+		"3 B  削除",
+		"変更なし",
+		"削除済み",
+		"ファイル 1 件とディレクトリ 0 件を削除する予定です",
+		"2 件は変更なし",
+		"ファイル 1 件とディレクトリ 1 件を削除、0 件は削除できませんでした",
+		"削除対象が 3 件あり max_delete 2 を超えるため、1 件も削除しませんでした",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output does not contain %q:\n%s", want, out)
+		}
+	}
+}

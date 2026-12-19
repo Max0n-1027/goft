@@ -116,9 +116,15 @@ func (a PostAction) ConsumesSource() bool { return a == PostDelete || a == PostM
 type OnExists string
 
 // Destination collision handling.
+//
+// OnExistsUpdate keeps the destination a copy of the source, the way rsync
+// does: a file is sent again when its size or modification time differs from
+// the copy's, and every file it sends is given the source's modification time,
+// so that the next cycle can tell an unchanged file by those two alone.
 const (
 	OnExistsSkip      OnExists = "skip"
 	OnExistsOverwrite OnExists = "overwrite"
+	OnExistsUpdate    OnExists = "update"
 )
 
 // Rotation selects how the log file is split.
@@ -449,7 +455,8 @@ type Job struct {
 	// Verify is how a transferred file is checked: hash, length or none.
 	Verify Verify `mapstructure:"verify"`
 	// OnExists decides what to do about a destination file that is already
-	// there: leave it alone, or replace it unless the two already match.
+	// there: leave it alone, replace it unless the two already match, or with
+	// update replace it when its size or modification time differs.
 	OnExists OnExists `mapstructure:"on_exists"`
 	// PostAction is what becomes of the source file once it has arrived.
 	PostAction PostAction `mapstructure:"post_action"`
@@ -460,6 +467,19 @@ type Job struct {
 	// transfer has taken the last file out of it. The sending root itself is
 	// never removed, and neither is a directory goft did not empty.
 	RemoveEmptyDirs bool `mapstructure:"remove_empty_dirs"`
+
+	// DeleteExtraneous deletes from the receiving side, once a cycle's
+	// transfers are done, the files the sending side does not have, and then
+	// the directories that leaves empty that it does not have either. Only
+	// what the filters select is ever deleted, and only where the scan goes:
+	// a file that Include or Exclude leaves out is kept, as is everything
+	// under a directory Exclude prunes. It needs PostAction none.
+	DeleteExtraneous bool `mapstructure:"delete_extraneous"`
+	// MaxDelete is the most files DeleteExtraneous may delete in one cycle.
+	// A cycle that finds more deletes none of them and reports it, since a
+	// source that only looks empty — an unmounted disk, say — would otherwise
+	// empty the destination as well. Zero means no limit.
+	MaxDelete int `mapstructure:"max_delete"`
 
 	// Retry decides how a failed file is attempted again.
 	Retry Retry `mapstructure:"retry"`
@@ -486,6 +506,8 @@ func jobDefaults(v *viper.Viper) {
 	v.SetDefault("on_exists", string(OnExistsSkip))
 	v.SetDefault("post_action", string(PostNone))
 	v.SetDefault("remove_empty_dirs", false)
+	v.SetDefault("delete_extraneous", false)
+	v.SetDefault("max_delete", 0)
 	v.SetDefault("remote.connect_timeout", DefaultConnectTimeout.String())
 	v.SetDefault("remote.io_timeout", DefaultIOTimeout.String())
 	v.SetDefault("remote.bandwidth_limit_mibs", 0)

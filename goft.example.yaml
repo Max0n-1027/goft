@@ -186,6 +186,10 @@ jobs:
 
     # skip      leave an existing destination file alone
     # overwrite replace it, unless `verify` shows the two are already identical
+    # update    replace it when its size or modification time, to the second,
+    #           differs from the source's, and give the copy the source's time,
+    #           as rsync --times does; nothing is read to decide. Needs
+    #           post_action none. See docs/sync.md.
     on_exists: skip
 
     # none   leave the source file where it is
@@ -201,6 +205,20 @@ jobs:
     # left alone. Needs post_action delete or move, since with none the source
     # files stay where they are.
     remove_empty_dirs: false
+
+    # Delete what the destination holds and the source does not, as rsync
+    # --delete does, once the cycle's transfers are done. The destination is
+    # looked at through include, exclude and recursive, so nothing the job would
+    # not have sent is deleted: not a name the filters leave out, not goft's
+    # temporary files, not the copy of a file still settling or over
+    # max_file_size_mb. A directory is deleted once nothing is left in it. Needs
+    # post_action none, and no other job may write where this one does.
+    delete_extraneous: false
+    # The most files one cycle may delete. When there are more, nothing is
+    # deleted and an error is recorded: a source that only looks empty, an
+    # unmounted disk say, would otherwise empty the destination. 0 is no limit,
+    # which is warned about. Only with delete_extraneous.
+    max_delete: 0
 
     # --- Retrying a failed file. ---
 
@@ -258,23 +276,26 @@ jobs:
 
     # `level` is the only verbosity control, and the console output follows it too:
     #
-    #   error  a file that failed; a cycle or a run that could not start, such as
-    #            an unreachable server
+    #   error  a file that failed; a deletion that failed; more files to delete
+    #            than max_delete allows, the first time; a cycle or a run that
+    #            could not start, such as an unreachable server
     #   warn   + settings worth a second look (stable_duration 0, host key
     #            checking relaxed or accept-new, remove_empty_dirs without
-    #            recursive), an ssh_config that could not be read or a directive in
+    #            recursive, delete_extraneous without max_delete), an ssh_config that could not be read or a directive in
     #            it that is ignored, a netrc others can read, an ssh-agent that
     #            could not be reached, a key skipped because it is locked, a file
-    #            over the size cap the first time it is seen, a retry of a transfer
-    #            or of a post-transfer action, a temporary file or an emptied
+    #            over the size cap the first time it is seen, a retry of a transfer,
+    #            of a post-transfer action or of a deletion, a temporary file or an emptied
     #            directory that could not be removed, a cycle stopped part way by
     #            Ctrl+C or SIGTERM
     #   info   + the settings at startup and a record at shutdown, one record per
     #            file including the source and destination hashes, each emptied
-    #            directory removed, a summary per cycle
+    #            directory removed, each file or directory delete_extraneous
+    #            deleted, a summary per cycle
     #   debug  + the timing of each step, how each connection parameter was
     #            resolved, what each scan found, a file over the size cap seen
-    #            again, transfer rates
+    #            again, a file on_exists: update found unchanged, more files to
+    #            delete than max_delete allows seen again, transfer rates
     #
     # A configuration that cannot be loaded never reaches the log: goft reports it
     # on stderr and exits with status 2.

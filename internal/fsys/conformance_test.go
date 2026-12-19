@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"strings"
 	"testing"
+	"time"
 )
 
 // runFSConformance exercises the behaviour the engine relies on from every
@@ -193,6 +194,48 @@ func runFSConformance(t *testing.T, newFS func(t *testing.T) FS) {
 		}
 		if _, err := f.Stat(ctx, "doomed.txt"); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("Stat after Remove = %v, want fs.ErrNotExist", err)
+		}
+	})
+
+	t.Run("a modification time is set, and kept through a rename", func(t *testing.T) {
+		// on_exists: update gives every copy its source's time, on the
+		// temporary name before the rename, and on the next cycle knows the
+		// copy is unchanged by its size and that time alone. A protocol that
+		// lost the time on the way would have every file sent again on every
+		// cycle.
+		f := newFS(t)
+		defer f.Close()
+		defer f.Remove(ctx, "dated.txt")
+
+		tmp := "dated.txt" + TempSuffix
+		if _, err := f.Write(ctx, tmp, strings.NewReader("dated")); err != nil {
+			t.Fatal(err)
+		}
+		want := time.Date(2009, time.November, 10, 23, 4, 5, 0, time.UTC)
+		if err := f.SetModTime(ctx, tmp, want); err != nil {
+			t.Fatalf("SetModTime = %v", err)
+		}
+		if err := f.Rename(ctx, tmp, "dated.txt"); err != nil {
+			t.Fatal(err)
+		}
+		info, err := f.Stat(ctx, "dated.txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.ModTime.Unix() != want.Unix() {
+			t.Errorf("Stat gives %v, want %v", info.ModTime.UTC(), want)
+		}
+		if !f.ListsExactTimes() {
+			return
+		}
+		entries, err := f.List(ctx, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if e.Name == "dated.txt" && e.ModTime.Unix() != want.Unix() {
+				t.Errorf("List gives %v, want %v: ListsExactTimes says it is exact", e.ModTime.UTC(), want)
+			}
 		}
 	})
 

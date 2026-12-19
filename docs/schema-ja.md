@@ -98,8 +98,8 @@ goft: 設定 /etc/goft/goft.yaml に誤りがあります:
 
 - `${NAME}` で書いた値。置き換えた後の値を検査します。
 - `local.path` が存在してディレクトリであるか、2つのパスが互いの中にないか。
-- ジョブ同士の関係。名前の重複、2つのジョブが同じディレクトリから取ること、ファイルの循環、1つのログファイルを2通りにローテーションすることです。
-- 値の組み合わせ。`recv` のジョブでの `post_action: move`、`delete` か `move` のない `remove_empty_dirs` などです。
+- ジョブ同士の関係。名前の重複、2つのジョブが同じディレクトリから取ること、ファイルの循環、1つのログファイルを2通りにローテーションすること、`delete_extraneous` を持つジョブがほかのジョブの書き込み先に書き込むことです。
+- 値の組み合わせ。`recv` のジョブでの `post_action: move`、`delete` か `move` のない `remove_empty_dirs`、`none` 以外の `post_action` と組み合わせた `on_exists: update` や `delete_extraneous`、`delete_extraneous` のない `max_delete` などです。
 
 ## スキーマに合う値の書き方
 

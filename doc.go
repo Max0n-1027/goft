@@ -43,6 +43,16 @@ mid-transfer leaves nothing behind but a .goft.tmp file, which the next run
 overwrites. A retry writes under a name of its own, <name>.2.goft.tmp, since the
 attempt it replaces may still be in progress at the other end.
 
+A job can keep a copy in step instead, as rsync --times --delete does. With
+on_exists: update a file is sent only when the destination has none of that
+name, or one whose size or modification time, to the second, differs from the
+source's, and the copy is given the source's time. delete_extraneous also
+deletes what the destination holds and the source does not, looked at through
+the job's own include, exclude and recursive, so nothing the job would not
+have sent is ever deleted; max_delete stops a cycle deleting anything at all
+when it would delete more files than that. Both need post_action: none.
+docs/sync.md has the details.
+
 Writing onto a Windows disk — a recv job, or a send job with protocol: local —
 refuses a file whose name that platform would store as something else: a colon,
 which opens an NTFS alternate data stream, a trailing dot or space, which is
@@ -168,7 +178,8 @@ language, so that the same event is always written the same way.
 # Exit status
 
 	0  finished normally, including the service stopping on a signal
-	1  the run completed but at least one file failed
+	1  the run completed but at least one file failed, or a deletion failed or
+	   was held back by max_delete
 	2  the run could not be completed: bad configuration, the connection failed,
 	   the job was locked by another goft, or it was stopped before it finished
 

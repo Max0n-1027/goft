@@ -20,12 +20,14 @@ import (
 //     job's lock could not tell apart;
 //   - two jobs reading the same place where one of them deletes or moves what
 //     it sends, so the other misses files or sends them half gone;
+//   - two jobs writing to the same place where one of them deletes what its
+//     own source does not have, which is everything the other one writes;
 //   - jobs that pass files round in a loop, each one's destination another's
 //     source until the files come back to where they started;
 //   - one log file written with two different rotation settings, which would
 //     have two writers rotating it under each other.
 //
-// Only enabled jobs are checked for the second and third: a job the service
+// Only enabled jobs are checked for all but the first and last: a job the service
 // does not run cannot race the ones it does. A job passing files on to another
 // — recv into a staging directory that a send job takes from — is a relay, not
 // a loop, and is left alone.
@@ -53,6 +55,14 @@ func validateAcrossJobs(c *Config, add addFunc) {
 			if a.PostAction.ConsumesSource() || b.PostAction.ConsumesSource() {
 				add(i18n.Errorf("jobs %q and %q both take files from %s, and one of them deletes or moves what it sends, so the other would miss files or send them half gone",
 					a.Name, b.Name, source(a)))
+			}
+		}
+	}
+	for i, a := range enabled {
+		for _, b := range enabled[i+1:] {
+			if (a.DeleteExtraneous || b.DeleteExtraneous) && destination(a).overlaps(destination(b)) {
+				add(i18n.Errorf("jobs %q and %q both write to %s, and one of them deletes what its own source does not have there, which includes everything the other one writes",
+					a.Name, b.Name, destination(a)))
 			}
 		}
 	}

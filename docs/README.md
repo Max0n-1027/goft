@@ -20,6 +20,9 @@
   which keys it offers and in what order, and jobs run as a service.
 - [Transferring over FTPS](ftps.md) — explicit and implicit TLS, verifying the
   server's certificate, `ca_file`, and servers that require session reuse.
+- [Keeping a copy in step](sync.md) — `on_exists: update`, `delete_extraneous`
+  and `max_delete`: sending only what changed, deleting what the source no
+  longer has, and what is never deleted.
 
 The examples on these pages are captured from real runs by the tests in
 [cmd/logsample_test.go](https://github.com/Max0n-1027/goft/blob/main/cmd/logsample_test.go), which start a real sftp

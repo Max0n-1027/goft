@@ -17,6 +17,10 @@ goft schema > goft.schema.json                 # the JSON Schema of the configur
 Add `--dry-run` to list what would be transferred without touching the
 destination: for the jobs named by `--run-once`, or for every enabled job.
 
+A job can also keep a copy in step, as `rsync --times --delete` does: send
+only what is new or changed, and delete what the source no longer has. See
+[Keeping a copy in step](docs/sync.md).
+
 ## What it does
 
 For every file it finds on the sending side, goft:
@@ -255,7 +259,9 @@ retried at once, and the next cycle's settling decides when to try again.
 **FTP timestamps are coarse.** FTP has no stat command; the modification time
 comes from `MLST` where the server supports it and from a directory listing
 otherwise, which can be accurate only to the minute. Allow for that in
-`stable_duration` when downloading from an FTP server.
+`stable_duration` when downloading from an FTP server. `on_exists: update`
+needs the second, so on a server without `MLST` it asks `MDTM` instead, one
+request per file.
 
 **`on_exists: skip` leaves the source in place.** Skipping means no transfer
 happened, so `post_action` does not run either, and the file will be examined
@@ -394,6 +400,27 @@ goft compares the existing file using the configured `verify` method and skips
 the transfer when the two already match. With `verify: none` there is nothing
 to compare, so the file is always sent again.
 
+**`on_exists: update` decides by size and time, and reads nothing.** A file is
+sent when the destination has none of that name, or one whose size or
+modification time, to the second, differs from the source's; the copy is then
+given the source's time, so the next cycle finds it unchanged. A file changed
+at the destination with its size and time kept is not noticed, which
+`overwrite` would notice at the cost of reading both sides. The destination
+has to keep the times goft sets: `goft test` checks it for a `send` job, and an FTP server with
+neither `MFMT` nor `MDTM` given a time cannot. It needs `post_action: none`.
+
+**`delete_extraneous` deletes only what the job would have sent.** The
+destination is walked with the job's own `include`, `exclude` and `recursive`,
+so a name the job does not select is never deleted, nor is anything under a
+directory it prunes, nor goft's own temporary files, nor the copy of a source
+file still settling or over `max_file_size_mb`. A directory is deleted only
+once nothing is left in it. Deleting comes after the transfers. `max_delete`
+stops a cycle from deleting anything at all when it would delete more files
+than that — a source that only looks empty, an unmounted disk say, would
+otherwise empty the destination — and goft warns at startup when it is not
+set. It needs `post_action: none`, and no other job may write where such a job
+does. See [Keeping a copy in step](docs/sync.md).
+
 ## Status
 
 SFTP, FTP and SMB have been exercised against real servers: OpenSSH 10.2,
@@ -464,7 +491,7 @@ GOFT_EVENTLOG_TEST=1 go test -count=1 ./cmd/ -run EventSource -v
 | Code | Meaning |
 |---|---|
 | 0 | Finished normally, including the service stopping on a signal |
-| 1 | The run completed but at least one file failed |
+| 1 | The run completed but at least one file failed, or a deletion failed or was held back by `max_delete` |
 | 2 | The run could not be completed: bad configuration, the connection failed, the job was locked by another goft, or it was stopped before it finished |
 
 With several `--run-once`, the worst of them decides. `goft test` exits 2 when a
@@ -583,6 +610,7 @@ from real runs:
 - [Copying between two local directories](docs/local-copy.md) — `protocol: local`
 - [Authenticating with ssh-agent](docs/ssh-agent.md) — where the agent is found, which keys are offered, running as a service
 - [Transferring over FTPS](docs/ftps.md) — explicit and implicit TLS, certificate verification and `ca_file`, servers that require session reuse
+- [Keeping a copy in step](docs/sync.md) — `on_exists: update`, `delete_extraneous` and `max_delete`
 - [The life of one file](docs/transfer-lifecycle.md) — temporary name, verification, rename, post-transfer actions, retries
 - [A log, line by line](docs/log-example.md) — a real log explained record by record
 - [What a run looks like on screen](docs/console-output.md) — `goft test`, `--dry-run`, a transfer, the language it is shown in

@@ -131,9 +131,12 @@ every job, as before:
 - whether `local.path` exists and is a directory, and whether two paths are
   inside each other;
 - the jobs against each other: names used twice, two jobs taking from one
-  directory, loops, one log file rotated two ways;
+  directory, loops, one log file rotated two ways, a job with
+  `delete_extraneous` writing where another job writes;
 - combinations of values: `post_action: move` on a `recv` job,
-  `remove_empty_dirs` without `delete` or `move`.
+  `remove_empty_dirs` without `delete` or `move`, `on_exists: update` or
+  `delete_extraneous` with a `post_action` other than `none`, `max_delete`
+  without `delete_extraneous`.
 
 ## Writing values the schema accepts
 

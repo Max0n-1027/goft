@@ -237,8 +237,8 @@ func validateTransfer(c *Job, add addFunc) {
 	if !oneOf(c.Verify, VerifyHash, VerifyLength, VerifyNone) {
 		add(i18n.Errorf("verify %q is invalid (%s)", c.Verify, quoted([]Verify{VerifyHash, VerifyLength, VerifyNone})))
 	}
-	if !oneOf(c.OnExists, OnExistsSkip, OnExistsOverwrite) {
-		add(i18n.Errorf("on_exists %q is invalid (%s)", c.OnExists, quoted([]OnExists{OnExistsSkip, OnExistsOverwrite})))
+	if !oneOf(c.OnExists, OnExistsSkip, OnExistsOverwrite, OnExistsUpdate) {
+		add(i18n.Errorf("on_exists %q is invalid (%s)", c.OnExists, quoted([]OnExists{OnExistsSkip, OnExistsOverwrite, OnExistsUpdate})))
 	}
 	if !oneOf(c.PostAction, PostNone, PostDelete, PostMove) {
 		add(i18n.Errorf("post_action %q is invalid (%s)", c.PostAction, quoted([]PostAction{PostNone, PostDelete, PostMove})))
@@ -259,6 +259,7 @@ func validateTransfer(c *Job, add addFunc) {
 	if c.RemoveEmptyDirs && c.PostAction == PostNone {
 		add(i18n.Errorf("remove_empty_dirs needs post_action delete or move: with none the source files stay where they are, so no directory ever becomes empty"))
 	}
+	validateSync(c, add)
 
 	if c.Retry.MaxAttempts < 1 {
 		add(i18n.Errorf("retry.max_attempts must be >= 1 (1 disables retrying)"))
@@ -270,6 +271,26 @@ func validateTransfer(c *Job, add addFunc) {
 	// as ${NAME} set to nan or inf — ruled out on its own.
 	if !(c.Retry.Backoff >= 1) || math.IsInf(c.Retry.Backoff, 1) {
 		add(i18n.Errorf("retry.backoff must be >= 1"))
+	}
+}
+
+// validateSync checks the settings that keep the receiving side a copy of the
+// sending side. Both compare the two sides as they stand, so neither has
+// anything to compare once the source is deleted or moved away.
+func validateSync(c *Job, add addFunc) {
+	if c.PostAction.ConsumesSource() {
+		if c.OnExists == OnExistsUpdate {
+			add(i18n.Errorf("on_exists: update needs post_action none: it keeps a copy in step with its source, and a source deleted or moved once sent leaves nothing to keep in step with"))
+		}
+		if c.DeleteExtraneous {
+			add(i18n.Errorf("delete_extraneous needs post_action none: a source deleted or moved once sent would have its copy deleted on the next cycle"))
+		}
+	}
+	switch {
+	case c.MaxDelete < 0:
+		add(i18n.Errorf("max_delete must be >= 0 (0 means no limit)"))
+	case c.MaxDelete > 0 && !c.DeleteExtraneous:
+		add(i18n.Errorf("max_delete limits delete_extraneous, which is not set"))
 	}
 }
 
@@ -325,6 +346,9 @@ func Warnings(c *Job) []i18n.Message {
 	}
 	if c.RemoveEmptyDirs && !c.Recursive {
 		w = append(w, i18n.Msg("remove_empty_dirs has nothing to do without recursive: only subdirectories are removed, and without recursion none are visited"))
+	}
+	if c.DeleteExtraneous && c.MaxDelete == 0 {
+		w = append(w, i18n.Msg("delete_extraneous has no max_delete: a source that only looks empty, an unmounted disk say, would have everything at the destination deleted"))
 	}
 	return w
 }

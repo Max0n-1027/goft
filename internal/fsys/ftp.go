@@ -94,7 +94,11 @@ func newFTP(ctx context.Context, r config.Remote) (FS, error) {
 		}
 		return control, nil
 	}
-	opts := []goftp.DialOption{goftp.DialWithDialFunc(dial)}
+	// A server without MFMT may still set a file's time through MDTM given
+	// one, as vsftpd does; the library only tries that when told to. One that
+	// cannot answers MDTM with a time and a name as a name it does not have,
+	// which SetModTime reports.
+	opts := []goftp.DialOption{goftp.DialWithDialFunc(dial), goftp.DialWithWritingMDTM(true)}
 	switch {
 	case implicit:
 		opts = append(opts, goftp.DialWithTLS(tlsConf))
@@ -117,7 +121,7 @@ func newFTP(ctx context.Context, r config.Remote) (FS, error) {
 
 	return &ftpFS{
 		root: r.Path,
-		desc: fmt.Sprintf("%s://%s%s", r.Protocol, addr, r.Path),
+		desc: location(string(r.Protocol), addr, r.Path),
 		conn: conn,
 		open: open,
 	}, nil
@@ -246,7 +250,7 @@ func (f *ftpFS) List(_ context.Context, dir string) ([]Entry, error) {
 	abs := f.abs(dir)
 	entries, err := f.conn.List(abs)
 	if err != nil {
-		return nil, translateFTPError(err)
+		return nil, f.listError(abs, err)
 	}
 	if len(entries) == 0 {
 		exists, err := f.dirExists(abs)
@@ -288,7 +292,10 @@ func (f *ftpFS) dirExists(abs string) (bool, error) {
 	parent, base := path.Dir(abs), path.Base(abs)
 	entries, err := f.conn.List(parent)
 	if err != nil {
-		return false, translateFTPError(err)
+		if err = f.listError(parent, err); errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
 	}
 	for _, e := range entries {
 		if e.Name == base {
@@ -296,6 +303,25 @@ func (f *ftpFS) dirExists(abs string) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// listError is the error for a listing of abs that the server refused.
+//
+// 550 says the directory is not there. Servers listing with LIST rather than
+// MLSD say so with 450 too, ProFTPD among them, and 450 also means a directory
+// that is there but busy, which is worth another attempt. dirExists tells the
+// two apart, and a 450 for a directory that is there is passed on as it is.
+// Without this, a destination directory not made yet failed the whole cycle
+// where it should have counted as empty.
+func (f *ftpFS) listError(abs string, err error) error {
+	var te *textproto.Error
+	if !errors.As(err, &te) || te.Code != 450 {
+		return translateFTPError(err)
+	}
+	if exists, derr := f.dirExists(abs); derr == nil && !exists {
+		return fmt.Errorf("%w: %s", fs.ErrNotExist, te.Msg)
+	}
+	return err
 }
 
 // Stat implements FS.
@@ -322,6 +348,26 @@ func (f *ftpFS) Stat(_ context.Context, name string) (FileInfo, error) {
 	}
 	return info, nil
 }
+
+// SetModTime implements FS, with MFMT where the server offers it and MDTM
+// given a time where it does not. Both carry whole seconds, in UTC.
+func (f *ftpFS) SetModTime(_ context.Context, name string, t time.Time) error {
+	if !f.conn.IsSetTimeSupported() {
+		return i18n.Errorf("%w: the server offers neither MFMT nor MDTM to set a file's modification time", errors.ErrUnsupported)
+	}
+	// The reply is passed on as it is rather than through translateFTPError:
+	// the file was written a moment ago, and a server that cannot set times
+	// through MDTM answers 550 as though it were not there.
+	if err := f.conn.SetTime(f.abs(name), t); err != nil {
+		return i18n.Errorf("could not set the modification time: %w", err)
+	}
+	return nil
+}
+
+// ListsExactTimes implements FS. Only MLSD gives times to the second; LIST
+// gives the minute for a recent file, only the day for an older one, and
+// whichever time zone the server thinks in.
+func (f *ftpFS) ListsExactTimes() bool { return f.conn.IsTimePreciseInList() }
 
 // Open implements FS.
 func (f *ftpFS) Open(_ context.Context, name string) (io.ReadCloser, error) {
