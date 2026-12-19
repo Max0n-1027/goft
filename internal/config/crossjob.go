@@ -116,15 +116,22 @@ func destination(j *Job) location {
 // remoteLocation names the remote side of a job. A server is known only by the
 // name the configuration gives it, so one reached by two different names, an
 // ssh_config alias and its address, say, counts as two servers.
+//
+// ftp and ftps on one port are one server, with and without encryption, so
+// they share a name.
 func remoteLocation(r Remote) location {
 	if r.IsLocal() {
 		return location{dir: filepath.Clean(r.Path)}
 	}
 	port := r.Port
 	if port == 0 {
-		port = r.Protocol.DefaultPort()
+		port = r.DefaultPort()
 	}
-	host := string(r.Protocol) + "://" + strings.ToLower(r.Host) + ":" + strconv.Itoa(port)
+	scheme := r.Protocol
+	if scheme == ProtocolFTPS {
+		scheme = ProtocolFTP
+	}
+	host := string(scheme) + "://" + strings.ToLower(r.Host) + ":" + strconv.Itoa(port)
 	if r.Protocol == ProtocolSMB {
 		host += "/" + strings.ToLower(r.Share)
 	}

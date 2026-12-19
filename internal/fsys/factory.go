@@ -28,7 +28,7 @@ func NewRemote(ctx context.Context, r config.Remote) (FS, error) {
 	switch r.Protocol {
 	case config.ProtocolSFTP:
 		fs, err = newSFTP(ctx, r)
-	case config.ProtocolFTP:
+	case config.ProtocolFTP, config.ProtocolFTPS:
 		fs, err = newFTP(ctx, r)
 	case config.ProtocolSMB:
 		fs, err = newSMB(ctx, r)
@@ -138,7 +138,7 @@ func Resolve(r config.Remote) (*Resolved, error) {
 	switch r.Protocol {
 	case config.ProtocolSFTP:
 		res, err = resolveSFTP(r)
-	case config.ProtocolFTP:
+	case config.ProtocolFTP, config.ProtocolFTPS:
 		res, err = resolveFTP(r)
 	case config.ProtocolSMB:
 		res, err = resolveSMB(r)

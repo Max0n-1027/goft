@@ -2,7 +2,7 @@
 
 [日本語](README-ja.md)
 
-Watches directories and moves files over FTP, SFTP or SMB — or between two
+Watches directories and moves files over FTP, FTPS, SFTP or SMB — or between two
 directories on the same machine — verifying every file it transfers. One
 process runs every job in its configuration, as a service, until it is stopped.
 
@@ -78,6 +78,23 @@ The two directories must be separate; goft refuses a configuration where either
 contains the other. See
 [Copying between two local directories](docs/local-copy.md).
 
+`protocol: ftps` is FTP with the login and every file encrypted by TLS. goft
+asks for it with `AUTH TLS` on port 21, or with `implicit_tls: true` speaks TLS
+from the first byte, on port 990. The server's certificate must name `host` and
+be signed by a CA this machine trusts, or by one in the PEM file `ca_file`
+names:
+
+```yaml
+    remote:
+      protocol: ftps
+      host: ftp.example.com
+      path: /upload/invoice
+      ca_file: /etc/goft/company-ca.pem   # for a certificate from a company's own CA
+```
+
+A server that cannot be verified, or will not speak TLS, is never logged in to.
+See [Transferring over FTPS](docs/ftps.md).
+
 Paths on this machine may be relative. They are resolved against the directory
 of the file they are written in, once, when the configuration is read, and the
 log records them in full.
@@ -110,7 +127,7 @@ Nothing needs to be written in plain text:
   `IdentityAgent`, and takes keys from ssh-agent as `ssh` does, so a key loaded
   with `ssh-add` needs no passphrase anywhere in the job. See
   [Authenticating with ssh-agent](docs/ssh-agent.md).
-- **ftp** fills in `user` and `password` from `~/.netrc`, or
+- **ftp** and **ftps** fill in `user` and `password` from `~/.netrc`, or
   `%USERPROFILE%\.netrc` on Windows. When the job sets `user`, only an entry
   with that `login`, or one with no `login` at all, gives the password, so a
   netrc may list several accounts on one server.
@@ -379,12 +396,14 @@ to compare, so the file is always sent again.
 
 ## Status
 
-All three protocols have been exercised against real servers: OpenSSH 10.2,
+SFTP, FTP and SMB have been exercised against real servers: OpenSSH 10.2,
 vsftpd 3.0.5 and Samba 4.23, transferring in both directions and comparing
-checksums outside of goft.
+checksums outside of goft. FTPS has been exercised the same way against vsftpd
+3.0.5, with explicit and with implicit TLS, and with session reuse required as
+vsftpd requires it by default.
 
-`go test ./...` needs nothing external: it runs an SSH server and an FTP server
-in process. SMB has no such server available, so its transfer methods are only
+`go test ./...` needs nothing external: it runs an SSH server and an FTP server,
+which speaks FTPS as well, in process. SMB has no such server available, so its transfer methods are only
 covered by the live suite below. Two FTP behaviours are the same story — a
 missing path answered with an empty listing, and a directory that DELE will not
 remove — because the in-process server does neither, while vsftpd does both.
@@ -399,8 +418,9 @@ GOFT_LIVE_KNOWN_HOSTS=/path/to/known_hosts \
 go test -count=1 ./internal/fsys/ -run Live -v
 ```
 
-The same variables work for `ftp` and `smb` (add `GOFT_LIVE_SHARE` for the
-latter). Pass `-count=1`: Go caches test results and cannot tell that the server
+The same variables work for `ftp`, `ftps` and `smb`. Add `GOFT_LIVE_CA_FILE`
+and, for implicit TLS, `GOFT_LIVE_IMPLICIT_TLS=true` for `ftps`, and
+`GOFT_LIVE_SHARE` for `smb`. Pass `-count=1`: Go caches test results and cannot tell that the server
 changed underneath it.
 
 ### Windows
@@ -562,6 +582,7 @@ from real runs:
 - [What gets transferred](docs/file-selection.md) — names, settling, the size cap
 - [Copying between two local directories](docs/local-copy.md) — `protocol: local`
 - [Authenticating with ssh-agent](docs/ssh-agent.md) — where the agent is found, which keys are offered, running as a service
+- [Transferring over FTPS](docs/ftps.md) — explicit and implicit TLS, certificate verification and `ca_file`, servers that require session reuse
 - [The life of one file](docs/transfer-lifecycle.md) — temporary name, verification, rename, post-transfer actions, retries
 - [A log, line by line](docs/log-example.md) — a real log explained record by record
 - [What a run looks like on screen](docs/console-output.md) — `goft test`, `--dry-run`, a transfer, the language it is shown in

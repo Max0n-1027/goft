@@ -218,10 +218,19 @@ func TestRetryDefaultsAndBackoff(t *testing.T) {
 }
 
 func TestEachProtocolHasItsOwnDefaultPort(t *testing.T) {
-	for p, want := range map[Protocol]int{ProtocolFTP: 21, ProtocolSFTP: 22, ProtocolSMB: 445, ProtocolLocal: 0} {
+	for p, want := range map[Protocol]int{ProtocolFTP: 21, ProtocolFTPS: 21, ProtocolSFTP: 22, ProtocolSMB: 445, ProtocolLocal: 0} {
 		if got := p.DefaultPort(); got != want {
 			t.Errorf("%s.DefaultPort() = %d, want %d", p, got, want)
 		}
+		if got := (Remote{Protocol: p}).DefaultPort(); got != want {
+			t.Errorf("a %s remote's DefaultPort() = %d, want %d", p, got, want)
+		}
+	}
+}
+
+func TestImplicitFTPSListensOnItsOwnPort(t *testing.T) {
+	if got := (Remote{Protocol: ProtocolFTPS, ImplicitTLS: true}).DefaultPort(); got != 990 {
+		t.Errorf("DefaultPort() = %d, want 990", got)
 	}
 }
 
@@ -340,6 +349,7 @@ func TestRemoteDescribe(t *testing.T) {
 	}{
 		{"sftp", Remote{Protocol: ProtocolSFTP, Host: "h", Path: "/upload/invoice"}, "sftp://h/upload/invoice"},
 		{"ftp", Remote{Protocol: ProtocolFTP, Host: "h", Path: "/pub"}, "ftp://h/pub"},
+		{"ftps", Remote{Protocol: ProtocolFTPS, Host: "h", Path: "/pub", ImplicitTLS: true}, "ftps://h/pub"},
 		// The share is part of where an SMB file actually lives, so a location
 		// without it points somewhere else entirely.
 		{"smb with share", Remote{Protocol: ProtocolSMB, Host: "h", Share: "shared", Path: "/invoice"}, "smb://h/shared/invoice"},
@@ -579,6 +589,31 @@ log:
 		if !filepath.IsAbs(got) || !strings.HasPrefix(got, dir) {
 			t.Errorf("%s = %q, want it resolved against %s", name, got, dir)
 		}
+	}
+}
+
+func TestLoadReadsAnFTPSJob(t *testing.T) {
+	p := writeConfig(t, `
+local:
+  path: `+t.TempDir()+`
+remote:
+  protocol: ftps
+  host: example
+  path: /upload
+  implicit_tls: true
+  ca_file: certs/ca.pem
+`)
+	t.Chdir(t.TempDir())
+	cfg, err := loadJob(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Remote.Protocol != ProtocolFTPS || !cfg.Remote.ImplicitTLS {
+		t.Errorf("remote = %s with implicit_tls %v, want ftps with implicit TLS", cfg.Remote.Protocol, cfg.Remote.ImplicitTLS)
+	}
+	// Like every other file goft reads, relative to the file it is named in.
+	if want := filepath.Join(filepath.Dir(p), "certs", "ca.pem"); cfg.Remote.CAFile != want {
+		t.Errorf("ca_file = %q, want %q", cfg.Remote.CAFile, want)
 	}
 }
 

@@ -118,6 +118,10 @@ func TestCredentialTargetNamesTheProtocol(t *testing.T) {
 	if got != "goft:ftp://ftp.example.com" {
 		t.Errorf("credentialTarget() = %q, want goft:ftp://ftp.example.com", got)
 	}
+	got = credentialTarget(config.Remote{Protocol: config.ProtocolFTPS, Host: "ftp.example.com"})
+	if got != "goft:ftps://ftp.example.com" {
+		t.Errorf("credentialTarget() = %q, want goft:ftps://ftp.example.com", got)
+	}
 }
 
 func TestResolveFTPFillsCredentialsFromTheStore(t *testing.T) {

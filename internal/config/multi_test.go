@@ -272,6 +272,25 @@ func TestValidateRefusesTwoRecvJobsDeletingFromOneServerDirectory(t *testing.T) 
 	}
 }
 
+func TestFTPAndFTPSOnOnePortAreOneServer(t *testing.T) {
+	// The same server with and without encryption: two recv jobs deleting
+	// from one directory on it race each other all the same.
+	a, b := validJob(t.TempDir()), validJob(t.TempDir())
+	a.Name, b.Name = "a", "b"
+	for _, j := range []*Job{a, b} {
+		j.Direction, j.PostAction = DirRecv, PostDelete
+	}
+	a.Remote.Protocol, b.Remote.Protocol = ProtocolFTP, ProtocolFTPS
+	if err := Validate(configOf(a, b)); err == nil || !strings.Contains(err.Error(), "ftp://example:21/upload") {
+		t.Errorf("Validate() = %v, want the shared server directory found", err)
+	}
+	// Implicit TLS is another port, which is as far as goft can tell.
+	b.Remote.ImplicitTLS = true
+	if err := Validate(configOf(a, b)); err != nil {
+		t.Errorf("Validate() = %v, want port 21 and port 990 taken as two servers", err)
+	}
+}
+
 func TestValidateRefusesALoopButNotARelay(t *testing.T) {
 	local, staging := t.TempDir(), t.TempDir()
 	up := validJob(local)

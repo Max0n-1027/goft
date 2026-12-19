@@ -26,7 +26,7 @@ func throughProxy(t *testing.T, r config.Remote, freezeAfter int64) (config.Remo
 	t.Helper()
 	port := r.Port
 	if port == 0 {
-		port = map[config.Protocol]int{config.ProtocolSFTP: 22, config.ProtocolFTP: 21, config.ProtocolSMB: 445}[r.Protocol]
+		port = r.DefaultPort()
 	}
 	p := nettest.Start(t, net.JoinHostPort(r.Host, strconv.Itoa(port)), freezeAfter)
 	r.Host, r.Port = p.Host, p.Port
@@ -107,7 +107,7 @@ func TestFTPStalledControlConnectionIsAbandoned(t *testing.T) {
 
 func TestLiveStalledTransferIsAbandoned(t *testing.T) {
 	r := liveRemote(t)
-	if r.Protocol == config.ProtocolFTP {
+	if r.Protocol == config.ProtocolFTP || r.Protocol == config.ProtocolFTPS {
 		t.Skip("an FTP data connection does not go through the proxy")
 	}
 	// Registered first so that it runs last, after the proxy has let go of the

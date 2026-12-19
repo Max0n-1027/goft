@@ -51,21 +51,31 @@ type Protocol string
 
 // Supported remote protocols.
 //
+// ProtocolFTPS is FTP with both the control and the data connections
+// encrypted by TLS, asked for with AUTH TLS on the usual FTP port unless
+// [Remote.ImplicitTLS] is set.
+//
 // ProtocolLocal is not remote at all: it names a second directory on this
 // machine, which is what makes a copy between two local directories a job like
 // any other rather than a special case in the engine.
 const (
 	ProtocolFTP   Protocol = "ftp"
+	ProtocolFTPS  Protocol = "ftps"
 	ProtocolSFTP  Protocol = "sftp"
 	ProtocolSMB   Protocol = "smb"
 	ProtocolLocal Protocol = "local"
 )
 
+// ImplicitFTPSPort is where a server speaking TLS from the first byte listens,
+// the port of [Remote.ImplicitTLS].
+const ImplicitFTPSPort = 990
+
 // DefaultPort is the port the protocol is reached on when remote.port is not
-// set, and 0 for a directory on this machine, which has none.
+// set, and 0 for a directory on this machine, which has none. An ftps server
+// using implicit TLS listens elsewhere: [Remote.DefaultPort] knows that.
 func (p Protocol) DefaultPort() int {
 	switch p {
-	case ProtocolFTP:
+	case ProtocolFTP, ProtocolFTPS:
 		return 21
 	case ProtocolSFTP:
 		return 22
@@ -131,16 +141,17 @@ type Local struct {
 // with protocol local a second directory on this machine.
 //
 // Anything left out may be filled in from somewhere the platform already keeps
-// it: ~/.ssh/config for sftp, ~/.netrc for ftp, and on Windows a generic
-// Credential Manager entry registered for goft, whatever the protocol. What is
-// set here always wins over all of them.
+// it: ~/.ssh/config for sftp, ~/.netrc for ftp and ftps, and on Windows a
+// generic Credential Manager entry registered for goft, whatever the protocol.
+// What is set here always wins over all of them.
 type Remote struct {
-	// Protocol is ftp, sftp, smb or local.
+	// Protocol is ftp, ftps, sftp, smb or local.
 	Protocol Protocol `mapstructure:"protocol"`
 	// Host is the server. For sftp it may be a ~/.ssh/config Host alias, in
-	// which case the real name comes from that file's HostName.
+	// which case the real name comes from that file's HostName. For ftps it is
+	// also the name the server's certificate must carry.
 	Host string `mapstructure:"host"`
-	// Port defaults to the protocol's own, as [Protocol.DefaultPort] gives it.
+	// Port defaults to the protocol's own, as [Remote.DefaultPort] gives it.
 	Port int `mapstructure:"port"`
 	// Path is the directory on the server. For smb it is relative to Share and
 	// must not repeat it; for local it is a directory on this machine.
@@ -170,9 +181,19 @@ type Remote struct {
 	UseSSHConfig  *bool  `mapstructure:"use_ssh_config"`
 	SSHConfigFile string `mapstructure:"ssh_config_file"`
 
-	// UseNetrc and NetrcFile do the same for the ftp credentials lookup.
+	// UseNetrc and NetrcFile do the same for the ftp and ftps credentials
+	// lookup.
 	UseNetrc  *bool  `mapstructure:"use_netrc"`
 	NetrcFile string `mapstructure:"netrc_file"`
+
+	// ImplicitTLS has an ftps connection speak TLS from its first byte, on
+	// port 990 unless Port says otherwise, for a server that does not take
+	// AUTH TLS on the usual FTP port.
+	ImplicitTLS bool `mapstructure:"implicit_tls"`
+	// CAFile is a PEM file of the certificate authorities that an ftps
+	// server's certificate is verified against, in place of the ones this
+	// system trusts: for a server whose certificate a private CA signed.
+	CAFile string `mapstructure:"ca_file"`
 
 	// UseCredentialManager turns off the Windows Credential Manager lookup,
 	// and CredentialTarget names the entry to read instead of the default
@@ -231,6 +252,15 @@ func (r Remote) ConnectTimeoutOrDefault() time.Duration {
 		return r.ConnectTimeout
 	}
 	return DefaultConnectTimeout
+}
+
+// DefaultPort is the port the remote is reached on when Port is not set: the
+// protocol's own, or for ftps with ImplicitTLS [ImplicitFTPSPort].
+func (r Remote) DefaultPort() int {
+	if r.Protocol == ProtocolFTPS && r.ImplicitTLS {
+		return ImplicitFTPSPort
+	}
+	return r.Protocol.DefaultPort()
 }
 
 // IsLocal reports whether the far side is another directory on this machine.

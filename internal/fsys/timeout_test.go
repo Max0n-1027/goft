@@ -52,6 +52,8 @@ func TestConnectingToASilentServerGivesUp(t *testing.T) {
 		{Protocol: config.ProtocolSFTP, User: "u", Password: config.Secret("p"),
 			InsecureSkipHostKeyCheck: true, UseSSHConfig: &off},
 		{Protocol: config.ProtocolFTP, User: "u", Password: config.Secret("p"), UseNetrc: &off},
+		// With implicit TLS it is the handshake that waits, not the greeting.
+		{Protocol: config.ProtocolFTPS, User: "u", Password: config.Secret("p"), UseNetrc: &off, ImplicitTLS: true},
 		{Protocol: config.ProtocolSMB, User: "u", Password: config.Secret("p"), Share: "s"},
 	} {
 		t.Run(string(r.Protocol), func(t *testing.T) {

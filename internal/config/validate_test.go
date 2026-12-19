@@ -35,6 +35,12 @@ func TestValidateReportsEachMistakeInAJob(t *testing.T) {
 		{"no protocol", func(j *Job) { j.Remote.Protocol = "" }, "remote.protocol is required"},
 		{"unknown protocol", func(j *Job) { j.Remote.Protocol = "http" }, `remote.protocol "http" is invalid`},
 		{"smb without a share", func(j *Job) { j.Remote.Protocol = ProtocolSMB }, "remote.share is required for protocol smb"},
+		{"implicit tls without ftps", func(j *Job) { j.Remote.ImplicitTLS = true }, "remote.implicit_tls is only used with protocol ftps"},
+		{"ca file without ftps", func(j *Job) { j.Remote.CAFile = "ca.pem" }, "remote.ca_file is only used with protocol ftps"},
+		{"ca file on a local copy", func(j *Job) {
+			j.Remote = Remote{Protocol: ProtocolLocal, Path: filepath.Join(j.Local.Path, "..", "other"), CAFile: "ca.pem"}
+		}, "remote.ca_file is only used with protocol ftps"},
+		{"ftps without a host", func(j *Job) { j.Remote.Protocol, j.Remote.Host = ProtocolFTPS, "" }, "remote.host is required"},
 		{"no host", func(j *Job) { j.Remote.Host = "" }, "remote.host is required"},
 		{"no connect timeout", func(j *Job) { j.Remote.ConnectTimeout = 0 }, "remote.connect_timeout must be > 0"},
 		{"negative io timeout", func(j *Job) { j.Remote.IOTimeout = -time.Second }, "remote.io_timeout must be >= 0"},
@@ -77,6 +83,14 @@ func TestValidateReportsEachMistakeInAJob(t *testing.T) {
 				t.Errorf("the mistake is not reported under the job's name: %v", err)
 			}
 		})
+	}
+}
+
+func TestValidateAcceptsTheTLSSettingsOfAnFTPSJob(t *testing.T) {
+	j := validJob(t.TempDir())
+	j.Remote.Protocol, j.Remote.ImplicitTLS, j.Remote.CAFile = ProtocolFTPS, true, "ca.pem"
+	if err := Validate(configOf(j)); err != nil {
+		t.Errorf("Validate() = %v, want an ftps job with implicit_tls and ca_file accepted", err)
 	}
 }
 

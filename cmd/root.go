@@ -41,8 +41,8 @@ func startupError(err error) error { return &exitError{code: 2, err: err} }
 
 var rootCmd = &cobra.Command{
 	Use:   "goft",
-	Short: i18n.N("Transfer files between a local directory and an FTP, SFTP or SMB server, or another directory"),
-	Long: i18n.N("Transfer files between a local directory and an FTP, SFTP or SMB server, or another directory.\n\n" +
+	Short: i18n.N("Transfer files between a local directory and an FTP, FTPS, SFTP or SMB server, or another directory"),
+	Long: i18n.N("Transfer files between a local directory and an FTP, FTPS, SFTP or SMB server, or another directory.\n\n" +
 		"Without a command, goft runs every enabled job in its configuration and keeps\n" +
 		"watching until it is stopped. --run-once runs the named jobs once instead."),
 	Args:          cobra.NoArgs,

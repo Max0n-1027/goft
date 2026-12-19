@@ -168,7 +168,8 @@ func firstExisting(paths []string) string {
 	return ""
 }
 
-// resolveFTP merges the job configuration with ~/.netrc.
+// resolveFTP merges the job configuration with ~/.netrc, for ftp and ftps
+// alike.
 //
 // Precedence is YAML, then the machine entry, then the default entry. Nothing
 // falls back to anonymous access: a job that reaches the server without
@@ -181,8 +182,20 @@ func resolveFTP(r config.Remote) (*Resolved, error) {
 	if r.Port != 0 {
 		res.record("port", strconv.Itoa(r.Port), SourceYAML)
 	} else {
-		res.Port = config.ProtocolFTP.DefaultPort()
+		res.Port = r.DefaultPort()
 		res.record("port", strconv.Itoa(res.Port), SourceDefault)
+	}
+	if r.Protocol == config.ProtocolFTPS {
+		// Which TLS, and what the certificate is checked against, are what
+		// to look at first when the handshake fails.
+		if r.ImplicitTLS {
+			res.record("implicit_tls", "true", SourceYAML)
+		} else {
+			res.record("implicit_tls", "false", SourceDefault)
+		}
+		if r.CAFile != "" {
+			res.record("ca_file", r.CAFile, SourceYAML)
+		}
 	}
 	if r.User != "" {
 		res.record("user", r.User, SourceYAML)
