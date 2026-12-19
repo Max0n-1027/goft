@@ -41,12 +41,16 @@ type Options struct {
 	OnPlan    func(Plan)
 	OnResult  func(Result)
 	OnSummary func(Summary)
+	// OnDelete is called once for each file or directory delete_extraneous
+	// deleted, or failed to, after the transfers.
+	OnDelete func(Deletion)
 	// OnCycleError reports a cycle that could not run at all, which the
 	// service otherwise only records in the log.
 	OnCycleError func(error)
 
-	// DryRun reports what would be transferred without touching the receiving
-	// side at all.
+	// DryRun reports what would be transferred without changing the receiving
+	// side. Only a job that compares the two sides first — on_exists: update or
+	// delete_extraneous — reads it, to say what would be sent and deleted.
 	DryRun bool
 
 	// Single marks a one-shot run (--run-once). Without a previous cycle to
@@ -80,6 +84,12 @@ type Engine struct {
 	// that the report is made once per file rather than once per cycle. Only
 	// collect touches it, and cycles never overlap.
 	oversize map[string]scan.File
+
+	// refused is how many files delete_extraneous last found and left,
+	// because there were more than max_delete, so that a refusal standing
+	// from one cycle to the next is reported once. Zero when the last cycle
+	// refused nothing.
+	refused int
 
 	// reportMu serialises result reporting so that the collector, the log and
 	// the console see one result at a time and in a consistent order.
@@ -198,16 +208,27 @@ func (e *Engine) RunOnce(ctx context.Context) (Summary, error) {
 	if err != nil {
 		return Summary{}, err
 	}
-	srcOpen := true
+	// The scanning connection becomes worker 0's, paired with the receiving
+	// side once something needs it, so the cycle never holds more than
+	// `workers` connections per side.
+	conns := []*conn{{e: e, ctx: ctx, src: src}}
 	defer func() {
-		if srcOpen {
-			_ = src.Close()
+		for _, c := range conns {
+			c.close()
 		}
 	}()
+	first := conns[0]
 
-	targets, err := e.collect(ctx, src)
+	tree, targets, err := e.collect(ctx, src)
 	if err != nil {
 		return Summary{}, err
+	}
+
+	var mirror *mirrorPlan
+	if e.mirrors() {
+		if mirror, targets, err = e.planMirror(ctx, first, tree, targets); err != nil {
+			return Summary{}, err
+		}
 	}
 
 	plan := Plan{DryRun: e.opts.DryRun}
@@ -215,23 +236,35 @@ func (e *Engine) RunOnce(ctx context.Context) (Summary, error) {
 		plan.Files = append(plan.Files, t.file)
 		plan.Bytes += t.file.Size
 	}
+	if mirror != nil {
+		plan.Deletes, plan.DeleteDirs, plan.DeleteRefused = mirror.deletes, mirror.dirs, mirror.refused
+	}
 	if e.opts.OnPlan != nil {
 		e.opts.OnPlan(plan)
 	}
 
 	if e.opts.DryRun {
-		s := Summary{Total: len(targets), Bytes: plan.Bytes, Elapsed: e.now().Sub(start), PlannedOnly: true}
-		e.log.Info("dry run complete",
-			logging.KeyEvent, logging.EventSummary, "files", s.Total, logging.KeyBytes, s.Bytes)
-		if e.opts.OnSummary != nil {
+		return e.dryRunSummary(start, plan, mirror), nil
+	}
+
+	if len(targets) == 0 && !mirror.pending() {
+		// A job keeping a copy in step finds every file unchanged on most
+		// polls, which is no more news than an empty directory is.
+		attrs := []any{logging.KeyEvent, logging.EventScan}
+		s := Summary{Elapsed: e.now().Sub(start)}
+		if mirror != nil {
+			s.Unchanged = mirror.unchanged
+			attrs = append(attrs, "unchanged", s.Unchanged)
+			if mirror.refused {
+				// Reported once already; noted again quietly.
+				_ = e.deleteExtraneous(ctx, first, mirror, &s)
+			}
+		}
+		e.log.Debug("nothing to transfer", attrs...)
+		if mirror != nil && e.opts.OnSummary != nil {
 			e.opts.OnSummary(s)
 		}
 		return s, nil
-	}
-
-	if len(targets) == 0 {
-		e.log.Debug("nothing to transfer", logging.KeyEvent, logging.EventScan)
-		return Summary{}, nil
 	}
 
 	// Files the size cap turns away are reported here, before anything is
@@ -251,49 +284,85 @@ func (e *Engine) RunOnce(ctx context.Context) (Summary, error) {
 		}
 		sendable = append(sendable, t)
 	}
-	if len(sendable) == 0 {
-		return e.finishCycle(start, collector.Summary()), nil
-	}
 
-	// The scanning connection becomes worker 0's, so the cycle never holds more
-	// than `workers` connections per side.
-	dst, err := e.opts.NewDst(ctx)
-	if err != nil {
-		return Summary{}, err
-	}
-	srcOpen = false
-
-	conns, err := e.openConnections(ctx, src, dst, len(sendable))
-	defer func() {
-		for _, c := range conns {
-			c.close()
+	s := collector.Summary()
+	if len(sendable) > 0 {
+		if s, err = e.transferAll(ctx, &conns, sendable, mirror, collector); err != nil {
+			if ctx.Err() != nil {
+				// Asked to stop: the files under way were finished and nothing
+				// after them was started. What the cycle did get through is
+				// still worth a summary, and so is what it left.
+				s.Interrupted = true
+				s.NotStarted = len(targets) - s.Total
+				s = e.finishCycle(start, s)
+			}
+			return s, err
 		}
-	}()
-	if err != nil {
+	}
+
+	if mirror != nil {
+		s.Unchanged = mirror.unchanged
+		if err := e.deleteExtraneous(ctx, first, mirror, &s); err != nil {
+			s.Interrupted = true
+			return e.finishCycle(start, s), err
+		}
+	}
+	return e.finishCycle(start, s), nil
+}
+
+// transferAll opens a connection for each worker and hands them the files.
+func (e *Engine) transferAll(ctx context.Context, conns *[]*conn, sendable []target, mirror *mirrorPlan, collector *Collector) (Summary, error) {
+	first := (*conns)[0]
+	if first.dst == nil {
+		dst, err := e.opts.NewDst(ctx)
+		if err != nil {
+			return Summary{}, err
+		}
+		first.dst = dst
+	}
+	var err error
+	if *conns, err = e.openConnections(ctx, *conns, len(sendable)); err != nil {
 		return Summary{}, err
 	}
 
-	idx, err := buildDestIndex(ctx, dst, targetDirs(sendable))
-	if err != nil {
-		return Summary{}, err
+	var idx *destIndex
+	if mirror != nil {
+		idx = mirror.idx
+	}
+	if idx == nil {
+		if idx, err = buildDestIndex(ctx, first.dst, targetDirs(sendable)); err != nil {
+			return Summary{}, err
+		}
 	}
 	if idx.caseInsensitive {
 		markCaseCollisions(sendable)
 	}
+	return e.dispatch(ctx, *conns, sendable, idx, collector)
+}
 
-	s, err := e.dispatch(ctx, conns, sendable, idx, collector)
-	if err != nil {
-		if ctx.Err() != nil {
-			// Asked to stop: the files under way were finished and nothing
-			// after them was started. What the cycle did get through is
-			// still worth a summary, and so is what it left.
-			s.Interrupted = true
-			s.NotStarted = len(targets) - s.Total
-			s = e.finishCycle(start, s)
+// dryRunSummary records and reports what a dry run found, which is all a dry
+// run does.
+func (e *Engine) dryRunSummary(start time.Time, plan Plan, mirror *mirrorPlan) Summary {
+	s := Summary{Total: len(plan.Files), Bytes: plan.Bytes, Elapsed: e.now().Sub(start), PlannedOnly: true}
+	attrs := []any{logging.KeyEvent, logging.EventSummary, "files", s.Total, logging.KeyBytes, s.Bytes}
+	if mirror != nil {
+		s.Unchanged = mirror.unchanged
+		attrs = append(attrs, "unchanged", s.Unchanged)
+		if e.cfg.DeleteExtraneous {
+			if mirror.refused {
+				s.DeleteRefused, s.DeleteLimit = len(mirror.deletes), e.cfg.MaxDelete
+				attrs = append(attrs, "delete_refused", s.DeleteRefused, "max_delete", s.DeleteLimit)
+			} else {
+				s.Deleted, s.DeletedDirs = len(mirror.deletes), len(mirror.dirs)
+				attrs = append(attrs, "deleted", s.Deleted, "deleted_dirs", s.DeletedDirs)
+			}
 		}
-		return s, err
 	}
-	return e.finishCycle(start, s), nil
+	e.log.Info("dry run complete", attrs...)
+	if e.opts.OnSummary != nil {
+		e.opts.OnSummary(s)
+	}
+	return s
 }
 
 // finishCycle records the summary of a cycle that ran to the end, or of one
@@ -311,6 +380,20 @@ func (e *Engine) finishCycle(start time.Time, s Summary) Summary {
 		// zero for it in every summary it ever writes.
 		summary = append(summary, "dirs_removed", s.DirsRemoved)
 	}
+	// A job keeping a copy in step always says how much was already in
+	// step and how much it deleted, zero included: those are its results.
+	if e.cfg.OnExists == config.OnExistsUpdate {
+		summary = append(summary, "unchanged", s.Unchanged)
+	}
+	if e.cfg.DeleteExtraneous {
+		summary = append(summary, "deleted", s.Deleted, "deleted_dirs", s.DeletedDirs)
+		if s.DeleteFailed > 0 {
+			summary = append(summary, "delete_failed", s.DeleteFailed)
+		}
+		if s.DeleteRefused > 0 {
+			summary = append(summary, "delete_refused", s.DeleteRefused)
+		}
+	}
 	if s.Interrupted {
 		summary = append(summary, "not_started", s.NotStarted)
 		e.log.Warn("cycle interrupted", summary...)
@@ -323,16 +406,15 @@ func (e *Engine) finishCycle(start time.Time, s Summary) Summary {
 	return s
 }
 
-// openConnections gives each worker its own pair, reusing the two the cycle
-// already holds for scanning and for the destination listing.
+// openConnections gives each worker its own pair, adding to conns, whose
+// first pair is the one the cycle already holds for scanning and for the
+// destination listing.
 //
 // There is no point in more workers than files, and the count is what bounds
 // how many connections a cycle holds open at once.
-func (e *Engine) openConnections(ctx context.Context, src, dst fsys.FS, targets int) ([]*conn, error) {
+func (e *Engine) openConnections(ctx context.Context, conns []*conn, targets int) ([]*conn, error) {
 	workers := min(e.cfg.Workers, targets)
-	conns := []*conn{{e: e, ctx: ctx, src: src, dst: dst}}
-
-	for i := 1; i < workers; i++ {
+	for len(conns) < workers {
 		s, err := e.opts.NewSrc(ctx)
 		if err != nil {
 			return conns, err
@@ -501,6 +583,12 @@ type target struct {
 	// collidesWith names another file of this cycle that the destination
 	// would store under the same name, because it does not distinguish case.
 	collidesWith string
+	// modTime is the source's modification time to the second, which
+	// on_exists: update gives the copy, and decided marks a file update has
+	// already compared and found new or changed. A file it could not compare
+	// before the transfers is compared again by its worker.
+	modTime time.Time
+	decided bool
 }
 
 // markCaseCollisions finds files that differ only in case, for a destination
@@ -513,11 +601,13 @@ type target struct {
 // is sent: there is no telling which one the destination should end up with.
 //
 // Whole paths are compared, so Invoices/a.csv and invoices/a.csv collide too.
-// Only files that are to be written are passed in: one the size cap turned away
-// collides with nothing.
+// A file the size cap turned away is not written, and collides with nothing.
 func markCaseCollisions(targets []target) {
 	byFolded := map[string][]int{}
 	for i, t := range targets {
+		if t.overSizeCap {
+			continue
+		}
 		folded := strings.ToLower(t.file.Path)
 		byFolded[folded] = append(byFolded[folded], i)
 	}
@@ -535,27 +625,28 @@ func markCaseCollisions(targets []target) {
 	}
 }
 
-// collect scans, waits for files to settle and applies the size limit.
-func (e *Engine) collect(ctx context.Context, src fsys.FS) ([]target, error) {
-	files, err := scan.Scan(ctx, src, e.cfg.Recursive, e.filter)
+// collect scans, waits for files to settle and applies the size limit. It
+// also returns everything the last scan found, settled or not, which is what
+// the sending side has as far as delete_extraneous is concerned.
+func (e *Engine) collect(ctx context.Context, src fsys.FS) (scan.Tree, []target, error) {
+	tree, err := scan.Walk(ctx, src, e.cfg.Recursive, e.filter)
 	if err != nil {
-		return nil, err
+		return scan.Tree{}, nil, err
 	}
+	files := tree.Files
 	stable := e.stab.Observe(files)
 
 	// A one-shot run has no previous cycle to compare against, so it observes
 	// twice with the settle duration in between. Nothing to wait for when there
 	// are no candidates, or when settling is switched off.
 	if e.opts.Single && e.cfg.StableDuration > 0 && len(files) > 0 {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(e.cfg.StableDuration):
+		if !sleep(ctx, e.cfg.StableDuration) {
+			return scan.Tree{}, nil, ctx.Err()
 		}
-		files, err = scan.Scan(ctx, src, e.cfg.Recursive, e.filter)
-		if err != nil {
-			return nil, err
+		if tree, err = scan.Walk(ctx, src, e.cfg.Recursive, e.filter); err != nil {
+			return scan.Tree{}, nil, err
 		}
+		files = tree.Files
 		stable = e.stab.Observe(files)
 	}
 
@@ -575,7 +666,7 @@ func (e *Engine) collect(ctx context.Context, src fsys.FS) ([]target, error) {
 	e.log.Debug("scan complete",
 		logging.KeyEvent, logging.EventScan,
 		"found", len(files), "settled", len(stable))
-	return targets, nil
+	return tree, targets, nil
 }
 
 // noteOversize records a file that exceeds the size cap, and reports whether

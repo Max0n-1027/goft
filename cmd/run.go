@@ -141,6 +141,7 @@ func (s *session) start(job *config.Job, single, dryRun bool) (*running, error) 
 		opts.OnPlan = r.console.Plan
 		opts.OnResult = r.console.Result
 		opts.OnSummary = r.console.Summary
+		opts.OnDelete = r.console.Deleted
 		opts.OnCycleError = r.console.CycleError
 	}
 	r.engine = engine.New(opts)
@@ -315,10 +316,28 @@ func (s *session) runJobOnce(ctx context.Context, j *config.Job, dryRun bool) (i
 	case err != nil:
 		r.log.Error("run failed", logging.KeyEvent, logging.EventLifecycle, logging.KeyError, err.Error())
 		return 2, i18n.Errorf("job %q: %w", j.Name, err)
-	case summary.Failed > 0:
-		return 1, i18n.Errorf("job %q: %d file(s) failed", j.Name, summary.Failed)
 	}
-	return 0, nil
+	return completedStatus(j, summary)
+}
+
+// completedStatus is the exit status of a run that went to the end, and what
+// went wrong in it: files that failed, and what delete_extraneous could not
+// delete or would not.
+func completedStatus(j *config.Job, s engine.Summary) (int, error) {
+	var problems []error
+	if s.Failed > 0 {
+		problems = append(problems, i18n.Errorf("job %q: %d file(s) failed", j.Name, s.Failed))
+	}
+	if s.DeleteFailed > 0 {
+		problems = append(problems, i18n.Errorf("job %q: %d file(s) or directories could not be deleted", j.Name, s.DeleteFailed))
+	}
+	if s.DeleteRefused > 0 {
+		problems = append(problems, i18n.Errorf("job %q: %d file(s) not deleted, more than max_delete %d allows", j.Name, s.DeleteRefused, s.DeleteLimit))
+	}
+	if len(problems) == 0 {
+		return 0, nil
+	}
+	return 1, errors.Join(problems...)
 }
 
 // pick returns the jobs named, in the order named and each once, or every

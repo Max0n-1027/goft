@@ -59,6 +59,14 @@ func TestValidateReportsEachMistakeInAJob(t *testing.T) {
 			j.PostAction, j.MoveTo = PostMove, filepath.Join(j.Local.Path, "done")
 		}, "must not be inside local.path"},
 		{"remove_empty_dirs with nothing taken away", func(j *Job) { j.RemoveEmptyDirs = true }, "remove_empty_dirs needs post_action delete or move"},
+		{"update with the source deleted", func(j *Job) {
+			j.OnExists, j.PostAction = OnExistsUpdate, PostDelete
+		}, "on_exists: update needs post_action none"},
+		{"delete_extraneous with the source moved", func(j *Job) {
+			j.DeleteExtraneous, j.PostAction, j.MoveTo = true, PostMove, filepath.Join(t.TempDir(), "done")
+		}, "delete_extraneous needs post_action none"},
+		{"negative max_delete", func(j *Job) { j.DeleteExtraneous, j.MaxDelete = true, -1 }, "max_delete must be >= 0"},
+		{"max_delete without delete_extraneous", func(j *Job) { j.MaxDelete = 10 }, "max_delete limits delete_extraneous, which is not set"},
 		{"no attempts", func(j *Job) { j.Retry.MaxAttempts = 0 }, "retry.max_attempts must be >= 1"},
 		{"negative retry interval", func(j *Job) { j.Retry.Interval = -time.Second }, "retry.interval must be >= 0"},
 		{"shrinking backoff", func(j *Job) { j.Retry.Backoff = 0.5 }, "retry.backoff must be >= 1"},
@@ -108,5 +116,13 @@ func TestValidateReportsTheServiceLogUnderItsOwnName(t *testing.T) {
 func TestTheArrowShowsTheDirection(t *testing.T) {
 	if DirSend.Arrow() != "->" || DirRecv.Arrow() != "<-" {
 		t.Errorf("arrows = %q, %q", DirSend.Arrow(), DirRecv.Arrow())
+	}
+}
+
+func TestValidateAcceptsAJobKeepingACopyInStep(t *testing.T) {
+	j := validJob(t.TempDir())
+	j.OnExists, j.DeleteExtraneous, j.MaxDelete = OnExistsUpdate, true, 100
+	if err := Validate(configOf(j)); err != nil {
+		t.Errorf("Validate() = %v, want update with delete_extraneous accepted", err)
 	}
 }

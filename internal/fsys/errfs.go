@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"sync"
+	"time"
 )
 
 // Op names the [FS] operations that [ErrFS] can count and fail.
@@ -18,6 +19,7 @@ const (
 	OpMkdirAll Op = "MkdirAll"
 	OpRename   Op = "Rename"
 	OpRemove   Op = "Remove"
+	OpSetTime  Op = "SetModTime"
 )
 
 // ErrFS wraps an [FS] to count calls and inject failures. It exists for tests,
@@ -157,6 +159,14 @@ func (e *ErrFS) Remove(ctx context.Context, name string) error {
 		return err
 	}
 	return e.FS.Remove(ctx, name)
+}
+
+// SetModTime implements FS.
+func (e *ErrFS) SetModTime(ctx context.Context, name string, t time.Time) error {
+	if err := e.enter(OpSetTime); err != nil {
+		return err
+	}
+	return e.FS.SetModTime(ctx, name, t)
 }
 
 var _ FS = (*ErrFS)(nil)

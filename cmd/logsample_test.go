@@ -785,3 +785,155 @@ func TestDocumentedCycleIDsAreULIDsOfTheirCycle(t *testing.T) {
 		t.Errorf("checked only %d records; the search is not finding them", checked)
 	}
 }
+
+// TestGenerateSyncSample writes the output quoted in docs/sync.md: goft test
+// for a job keeping a copy in step, a dry run of it, the run itself and its
+// log, a second run with nothing to do, and a run that would delete more than
+// max_delete allows. Like the others it is skipped unless GOFT_LOG_SAMPLE
+// names an output directory.
+func TestGenerateSyncSample(t *testing.T) {
+	out := os.Getenv("GOFT_LOG_SAMPLE")
+	if out == "" {
+		t.Skip("set GOFT_LOG_SAMPLE to the output directory")
+	}
+	sampleLanguage(t)
+
+	src := t.TempDir()
+	dst := t.TempDir()
+	remote := sftptest.Start(t, dst)
+	logFile := filepath.Join(t.TempDir(), "invoice-mirror.log")
+	then := time.Date(2026, time.August, 1, 9, 30, 0, 0, time.Local)
+	write := func(dir, name, body string, mt time.Time) {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 01 was corrected after it was copied, 02 is as it was, 03 is new.
+	write(src, "invoice_202608_01.csv", "id,amount\n1,1250\n", then.Add(26*time.Hour))
+	write(src, "invoice_202608_02.csv", "id,amount\n2,980\n", then)
+	write(src, "2026-08/invoice_202608_03.csv", "id,amount\n3,4100\n", then.Add(48*time.Hour))
+	write(dst, "invoice_202608_01.csv", "id,amount\n1,1200\n", then)
+	write(dst, "invoice_202608_02.csv", "id,amount\n2,980\n", then)
+	// What the source no longer has.
+	write(dst, "invoice_202607_31.csv", "id,amount\n31,700\n", then.Add(-24*time.Hour))
+	write(dst, "2026-07/invoice_202607_30.csv", "id,amount\n30,650\n", then.Add(-48*time.Hour))
+
+	cfg := filepath.Join(t.TempDir(), "goft.yaml")
+	config := func(maxDelete int) {
+		body := fmt.Sprintf(`
+name: invoice-mirror
+local:
+  path: %s
+remote:
+  protocol: sftp
+  host: %s
+  port: %d
+  user: %s
+  password: %s
+  known_hosts: %s
+  path: %s
+  use_ssh_config: false
+recursive: true
+include: ["*.csv"]
+stable_duration: 1s
+verify: hash
+on_exists: update
+delete_extraneous: true
+max_delete: %d
+log:
+  path: %s
+  level: info
+`, src, remote.Host, remote.Port, remote.User, string(remote.Password),
+			remote.KnownHosts, dst, maxDelete, logFile)
+		if err := os.WriteFile(cfg, []byte(jobYAML(body)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	config(100)
+
+	clean := func(s string) string {
+		s = strings.ReplaceAll(s, src, "/data/out/invoice")
+		s = strings.ReplaceAll(s, dst, "/backup/invoice")
+		s = strings.ReplaceAll(s, remote.Host, "backup-sftp")
+		s = regexp.MustCompile(`backup-sftp:\d+`).ReplaceAllString(s, "backup-sftp:22")
+		s = regexp.MustCompile(`(?m)^(port +)\d+`).ReplaceAllString(s, "${1}22")
+		s = regexp.MustCompile(`port = \d+`).ReplaceAllString(s, "port = 22")
+		s = regexp.MustCompile(`"port":\d+`).ReplaceAllString(s, `"port":22`)
+		s = strings.ReplaceAll(s, "tester", "mirror")
+		s = regexp.MustCompile(`/tmp/[^\s"]*?/known_hosts`).
+			ReplaceAllString(s, "/home/svc-transfer/.ssh/known_hosts")
+		s = strings.ReplaceAll(s, cfg, "/etc/goft/goft.yaml")
+		s = strings.ReplaceAll(s, logFile, "/var/log/goft/invoice-mirror.log")
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			s = strings.ReplaceAll(s, home, "/home/svc-transfer")
+		}
+		return s
+	}
+	save := func(name, body string, align bool) {
+		body = clean(body)
+		if align {
+			body = realign(body)
+		}
+		if err := os.WriteFile(filepath.Join(out, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	console := func(args ...string) string {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved := os.Stdout
+		os.Stdout = w
+		done := make(chan string, 1)
+		go func() {
+			b, _ := io.ReadAll(r)
+			done <- string(b)
+		}()
+		resetFlags()
+		rootCmd.SetArgs(runJobArgs(t, cfg, "send", append([]string{"--console"}, args...)...))
+		rootCmd.SetOut(os.Stdout)
+		Execute()
+		w.Close()
+		os.Stdout = saved
+		return <-done
+	}
+	readLog := func() string {
+		b, err := os.ReadFile(logFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(logFile, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+
+	var testOut bytes.Buffer
+	resetFlags()
+	rootCmd.SetArgs([]string{"test", "-c", cfg})
+	rootCmd.SetOut(&testOut)
+	Execute()
+	save("sync-test.txt", testOut.String(), true)
+
+	save("sync-dry-run.txt", console("--dry-run"), false)
+	readLog()
+	save("sync-send.txt", console(), false)
+	save("sync.log", readLog(), false)
+	save("sync-again.txt", console(), false)
+	readLog()
+
+	for i := 1; i <= 3; i++ {
+		write(dst, fmt.Sprintf("stray_%d.csv", i), "x\n", then)
+	}
+	config(2)
+	save("sync-refused.txt", console(), false)
+	save("sync-refused.log", readLog(), false)
+}

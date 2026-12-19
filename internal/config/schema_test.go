@@ -127,7 +127,7 @@ func TestTheSchemaAllowsTheValuesTheCodeKnows(t *testing.T) {
 	}{
 		{"direction", enum(t, node(t, job, "direction")), strs(DirSend, DirRecv)},
 		{"verify", enum(t, node(t, job, "verify")), strs(VerifyHash, VerifyLength, VerifyNone)},
-		{"on_exists", enum(t, node(t, job, "on_exists")), strs(OnExistsSkip, OnExistsOverwrite)},
+		{"on_exists", enum(t, node(t, job, "on_exists")), strs(OnExistsSkip, OnExistsOverwrite, OnExistsUpdate)},
 		{"post_action", enum(t, node(t, job, "post_action")), strs(PostNone, PostDelete, PostMove)},
 		{"remote.protocol", enum(t, node(t, remote, "protocol")), strs(ProtocolFTP, ProtocolFTPS, ProtocolSFTP, ProtocolSMB, ProtocolLocal)},
 		{"log.rotation", enum(t, node(t, log, "rotation")), strs(RotationSize, RotationDaily, RotationMonthly)},

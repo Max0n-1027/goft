@@ -2,6 +2,7 @@ package scan
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -207,4 +208,65 @@ func sameSet(got, want []string) bool {
 		}
 	}
 	return true
+}
+
+func TestWalkReportsTheDirectoriesAndWhatItLeftOut(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "a.csv", "1")
+	write(t, dir, "full/b.csv", "2")
+	write(t, dir, "full/deeper/c.csv", "3")
+	write(t, dir, "mixed/d.csv", "4")
+	write(t, dir, "mixed/.hidden", "excluded")
+	write(t, dir, ".pruned/e.csv", "under an excluded directory")
+	if err := os.Mkdir(filepath.Join(dir, "empty"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	tree, err := Walk(context.Background(), fsys.NewLocal(dir), true, NewFilter(nil, []string{".*"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"a.csv", "full/b.csv", "full/deeper/c.csv", "mixed/d.csv"}; !equal(paths(tree.Files), want) {
+		t.Errorf("Files = %v, want %v", paths(tree.Files), want)
+	}
+	if want := []string{"empty", "full", "full/deeper", "mixed"}; !equal(tree.Dirs, want) {
+		t.Errorf("Dirs = %v, want %v", tree.Dirs, want)
+	}
+	// The root holds .pruned, and mixed holds .hidden: neither is empty
+	// without what the walk left out.
+	if len(tree.Others) != 2 || !tree.Others[""] || !tree.Others["mixed"] {
+		t.Errorf("Others = %v, want the root and mixed", tree.Others)
+	}
+
+	flat, err := Walk(context.Background(), fsys.NewLocal(dir), false, NewFilter(nil, []string{".*"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(flat.Dirs) != 0 || !flat.Others[""] {
+		t.Errorf("without recursion: Dirs %v, Others %v: want no directories entered, and the root holding what was not", flat.Dirs, flat.Others)
+	}
+}
+
+// refusing is a source whose listing of one directory is refused.
+type refusing struct {
+	fsys.FS
+	dir string
+}
+
+func (r refusing) List(ctx context.Context, dir string) ([]fsys.Entry, error) {
+	if dir == r.dir {
+		return nil, os.ErrPermission
+	}
+	return r.FS.List(ctx, dir)
+}
+
+func TestWalkStopsAtAListingItCannotRead(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "sub/a.csv", "1")
+	for _, refused := range []string{"", "sub"} {
+		src := refusing{FS: fsys.NewLocal(dir), dir: refused}
+		if tree, err := Walk(context.Background(), src, true, NewFilter(nil, nil)); !errors.Is(err, os.ErrPermission) || tree.Files != nil {
+			t.Errorf("listing %q refused: Walk = %+v, %v, want the error and nothing else", refused, tree, err)
+		}
+	}
 }

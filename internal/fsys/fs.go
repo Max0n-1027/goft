@@ -51,7 +51,7 @@ type Entry struct {
 	Name string
 	// Size is the file size in bytes, and ModTime when it last changed. Both
 	// feed the settling check, so a protocol that reports a coarse ModTime
-	// makes that check coarser too.
+	// makes that check coarser too; [FS.ListsExactTimes] says whether it does.
 	Size    int64
 	ModTime time.Time
 	// IsDir marks a directory, which a recursive scan descends into.
@@ -80,12 +80,24 @@ type FS interface {
 	// Rename moves from to to within this file system.
 	Rename(ctx context.Context, from, to string) error
 	// Remove deletes a file, or a directory with nothing in it: the sending
-	// side's emptied directories are tidied away through it, and so is the
-	// directory goft test probes a destination with.
+	// side's emptied directories are tidied away through it, and so are the
+	// files delete_extraneous finds on the receiving side and the directory
+	// goft test probes a destination with.
 	Remove(ctx context.Context, name string) error
+	// SetModTime sets when name last changed, which on_exists: update copies
+	// from the source so that an unchanged file can be recognised by its size
+	// and time on the next cycle. Where the protocol sets the access time in
+	// the same request, it is given the same value. A server that has no way
+	// to do it reports an error wrapping errors.ErrUnsupported.
+	SetModTime(ctx context.Context, name string, t time.Time) error
 	// CaseInsensitive reports whether name lookups must also try a lower-cased
 	// match, because the underlying file system folds case.
 	CaseInsensitive() bool
+	// ListsExactTimes reports whether List gives each entry's modification
+	// time to the second. Where it does not — FTP without MLSD, whose LIST
+	// shows the minute for a recent file and only the day for an older one —
+	// a time to compare has to come from Stat.
+	ListsExactTimes() bool
 	// Describe returns a short location for logs and console output.
 	Describe() string
 	// Close releases the connection, if any.

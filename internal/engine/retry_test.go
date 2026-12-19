@@ -25,6 +25,7 @@ func TestRetryableClassification(t *testing.T) {
 		{"missing file", fmt.Errorf("open: %w", fs.ErrNotExist), false},
 		{"permission denied", fmt.Errorf("write: %w", fs.ErrPermission), false},
 		{"already exists", fmt.Errorf("move: %w", fs.ErrExist), false},
+		{"not something the server can do", fmt.Errorf("set time: %w", errors.ErrUnsupported), false},
 		{"ftp permanent reply", &textproto.Error{Code: 553, Msg: "Could not create file."}, false},
 
 		// Worth another go.
