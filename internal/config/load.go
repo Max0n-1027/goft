@@ -251,6 +251,7 @@ func resolvePaths(j *Job, dir string) {
 	j.Remote.KnownHosts = under(dir, j.Remote.KnownHosts)
 	j.Remote.SSHConfigFile = under(dir, j.Remote.SSHConfigFile)
 	j.Remote.NetrcFile = under(dir, j.Remote.NetrcFile)
+	j.Remote.CAFile = under(dir, j.Remote.CAFile)
 	j.Remote.SSHAgent = under(dir, j.Remote.SSHAgent)
 }
 

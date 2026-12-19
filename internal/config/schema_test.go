@@ -129,7 +129,7 @@ func TestTheSchemaAllowsTheValuesTheCodeKnows(t *testing.T) {
 		{"verify", enum(t, node(t, job, "verify")), strs(VerifyHash, VerifyLength, VerifyNone)},
 		{"on_exists", enum(t, node(t, job, "on_exists")), strs(OnExistsSkip, OnExistsOverwrite)},
 		{"post_action", enum(t, node(t, job, "post_action")), strs(PostNone, PostDelete, PostMove)},
-		{"remote.protocol", enum(t, node(t, remote, "protocol")), strs(ProtocolFTP, ProtocolSFTP, ProtocolSMB, ProtocolLocal)},
+		{"remote.protocol", enum(t, node(t, remote, "protocol")), strs(ProtocolFTP, ProtocolFTPS, ProtocolSFTP, ProtocolSMB, ProtocolLocal)},
 		{"log.rotation", enum(t, node(t, log, "rotation")), strs(RotationSize, RotationDaily, RotationMonthly)},
 	} {
 		if !slices.Equal(tc.got, tc.want) {
@@ -386,10 +386,11 @@ func TestSchemaProblemsAreExplainedInGoftsTerms(t *testing.T) {
 		{"required", "jobs:\n  - name: a\n    local: {path: /a}\n    remote: {protocol: sftp, host: h, path: /p}\n", "line 2: job a: direction is required"},
 		{"required section", "jobs:\n  - name: a\n    direction: send\n    remote: {protocol: sftp, host: h, path: /p}\n", "line 2: job a: local is required"},
 		{"required in a section", "jobs:\n  - name: a\n    direction: send\n    local: {}\n    remote: {protocol: sftp, host: h, path: /p}\n", "line 4: job a: local.path is required"},
-		{"host", "jobs:\n  - name: a\n    direction: send\n    local: {path: /a}\n    remote:\n      protocol: ftp\n      path: /p\n", "line 5: job a: remote.host is required when remote.protocol is ftp | sftp | smb"},
+		{"host", "jobs:\n  - name: a\n    direction: send\n    local: {path: /a}\n    remote:\n      protocol: ftp\n      path: /p\n", "line 5: job a: remote.host is required when remote.protocol is ftp | ftps | sftp | smb"},
 		{"share", "jobs:\n  - name: a\n    direction: send\n    local: {path: /a}\n    remote:\n      protocol: smb\n      host: h\n      path: /p\n", "line 5: job a: remote.share is required when remote.protocol is smb"},
 		{"move_to", job("    post_action: move\n"), "line 2: job a: move_to is required when post_action is move"},
 		{"not used", "jobs:\n  - name: a\n    direction: send\n    local: {path: /a}\n    remote:\n      protocol: local\n      path: /b\n      user: me\n", "line 8: job a: remote.user is not used when remote.protocol is local"},
+		{"tls without ftps", "jobs:\n  - name: a\n    direction: send\n    local: {path: /a}\n    remote:\n      protocol: ftp\n      host: h\n      path: /p\n      implicit_tls: true\n      ca_file: ca.pem\n", "line 9: job a: remote.implicit_tls is not used when remote.protocol is ftp | sftp | smb | local"},
 		{"integer", job("    workers: \"4\"\n"), "line 10: job a: workers must be an integer, not a string"},
 		{"string", "jobs:\n  - name: a\n    direction: send\n    local: {path: /a}\n    remote: {protocol: sftp, host: h, path: /p, password: 1234}\n", "line 5: job a: remote.password must be a string, not a number: put the value in quotes"},
 		{"string from a boolean", "jobs:\n  - name: a\n    direction: send\n    local: {path: /a}\n    remote: {protocol: sftp, host: h, path: /p, user: true}\n", "line 5: job a: remote.user must be a string, not a boolean: put the value in quotes"},
@@ -452,6 +453,10 @@ func TestSchemaAcceptsWhatGoftAccepts(t *testing.T) {
 		{"a bandwidth limit as a fraction", job("      bandwidth_limit_mibs: 0.5\n")},
 		{"a bandwidth limit from the environment", job("      bandwidth_limit_mibs: ${BANDWIDTH}\n")},
 		{"no bandwidth limit", job("      bandwidth_limit_mibs: 0\n")},
+		{"ftps", "jobs:\n  - name: a\n    direction: send\n    local: {path: /a}\n    remote: {protocol: ftps, host: h, path: /p, ca_file: ca.pem}\n"},
+		{"ftps with implicit tls", "jobs:\n  - name: a\n    direction: send\n    local: {path: /a}\n    remote: {protocol: ftps, host: h, path: /p, implicit_tls: true}\n"},
+		// Which protocol it is is not known until the environment is read.
+		{"tls with the protocol from the environment", "jobs:\n  - name: a\n    direction: send\n    local: {path: /a}\n    remote: {protocol: \"${PROTOCOL}\", host: h, path: /p, implicit_tls: \"${IMPLICIT}\"}\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := schemaProblems(t, tc.yaml); got != "" {

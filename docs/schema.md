@@ -118,10 +118,11 @@ The schema decides:
 - what a duration looks like: a number with a unit, `ns`, `us`, `ms`, `s`, `m`
   or `h`, such as `30s`, `5m` or `1h30m`. `0` needs no unit;
 - what is required: `name`, `direction`, `local.path`, `remote.protocol` and
-  `remote.path`; `remote.host` for ftp, sftp and smb; `remote.share` for smb;
-  `move_to` for `post_action: move`;
+  `remote.path`; `remote.host` for ftp, ftps, sftp and smb; `remote.share` for
+  smb; `move_to` for `post_action: move`;
 - what a copy between two local directories leaves out: `host`, `port`, `user`,
-  `password` and `share`.
+  `password` and `share`;
+- that `implicit_tls` and `ca_file` are only written for ftps.
 
 What a schema cannot see is checked once the files have passed it, together for
 every job, as before:

@@ -89,6 +89,10 @@ func (r Remote) LogValue() slog.Value {
 		attrs = append(attrs, slog.Bool("use_netrc", false))
 	}
 	add("netrc_file", absPath(r.NetrcFile))
+	if r.ImplicitTLS {
+		attrs = append(attrs, slog.Bool("implicit_tls", true))
+	}
+	add("ca_file", absPath(r.CAFile))
 	add("share", r.Share)
 	add("domain", r.Domain)
 	if r.CaseInsensitive != nil {

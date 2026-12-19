@@ -75,6 +75,25 @@ func TestConfigRecordMakesPathsAbsolute(t *testing.T) {
 	}
 }
 
+func TestConfigRecordShowsTheTLSSettings(t *testing.T) {
+	cfg := validJob(t.TempDir())
+	remote := record(t, cfg)["remote"].(map[string]any)
+	for _, key := range []string{"implicit_tls", "ca_file"} {
+		if _, ok := remote[key]; ok {
+			t.Errorf("%s should appear only when it was set", key)
+		}
+	}
+
+	cfg.Remote.Protocol, cfg.Remote.ImplicitTLS, cfg.Remote.CAFile = ProtocolFTPS, true, "ca.pem"
+	remote = record(t, cfg)["remote"].(map[string]any)
+	if remote["implicit_tls"] != true {
+		t.Errorf("implicit_tls = %v, want true", remote["implicit_tls"])
+	}
+	if got, _ := remote["ca_file"].(string); !filepath.IsAbs(got) {
+		t.Errorf("ca_file = %q, want an absolute path", got)
+	}
+}
+
 func TestConfigRecordLeavesTildePathsAlone(t *testing.T) {
 	cfg := validJob(t.TempDir())
 	cfg.Remote.KnownHosts = "~/.ssh/known_hosts"

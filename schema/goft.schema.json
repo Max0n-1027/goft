@@ -316,15 +316,15 @@
       "additionalProperties": false
     },
     "remote": {
-      "description": "The other side of the transfer: a server and how to reach it, or with protocol local a second directory on this machine. Anything left out may be filled in from the Windows Credential Manager, ~/.ssh/config (sftp) or ~/.netrc (ftp); what is set here always wins.",
+      "description": "The other side of the transfer: a server and how to reach it, or with protocol local a second directory on this machine. Anything left out may be filled in from the Windows Credential Manager, ~/.ssh/config (sftp) or ~/.netrc (ftp, ftps); what is set here always wins.",
       "type": "object",
       "required": ["protocol", "path"],
       "properties": {
         "protocol": {
-          "description": "ftp, sftp, smb, or local for a second directory on this machine.",
+          "description": "ftp, ftps for FTP over TLS, sftp, smb, or local for a second directory on this machine.",
           "anyOf": [
             {
-              "enum": ["ftp", "sftp", "smb", "local"]
+              "enum": ["ftp", "ftps", "sftp", "smb", "local"]
             },
             {
               "$ref": "#/definitions/env"
@@ -332,11 +332,11 @@
           ]
         },
         "host": {
-          "description": "The server. For sftp it may be a ~/.ssh/config Host alias.",
+          "description": "The server. For sftp it may be a ~/.ssh/config Host alias; for ftps it is the name the server's certificate must carry.",
           "type": "string"
         },
         "port": {
-          "description": "Defaults to 21 for ftp, 22 for sftp and 445 for smb.",
+          "description": "Defaults to 21 for ftp and ftps (990 with implicit_tls), 22 for sftp and 445 for smb.",
           "anyOf": [
             {
               "type": "integer",
@@ -417,7 +417,7 @@
           "type": "string"
         },
         "use_netrc": {
-          "description": "ftp: false stops ~/.netrc being read.",
+          "description": "ftp, ftps: false stops ~/.netrc being read.",
           "default": true,
           "anyOf": [
             {
@@ -429,7 +429,23 @@
           ]
         },
         "netrc_file": {
-          "description": "ftp: read this file instead of the usual netrc search.",
+          "description": "ftp, ftps: read this file instead of the usual netrc search.",
+          "type": "string"
+        },
+        "implicit_tls": {
+          "description": "ftps: true speaks TLS from the first byte, on port 990 unless port says otherwise, for a server that does not take AUTH TLS.",
+          "default": false,
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/definitions/env"
+            }
+          ]
+        },
+        "ca_file": {
+          "description": "ftps: a PEM file of the CAs the server's certificate is verified against, in place of the ones this system trusts.",
           "type": "string"
         },
         "use_credential_manager": {
@@ -511,12 +527,28 @@
             "required": ["protocol"],
             "properties": {
               "protocol": {
-                "enum": ["ftp", "sftp", "smb"]
+                "enum": ["ftp", "ftps", "sftp", "smb"]
               }
             }
           },
           "then": {
             "required": ["host"]
+          }
+        },
+        {
+          "if": {
+            "required": ["protocol"],
+            "properties": {
+              "protocol": {
+                "enum": ["ftp", "sftp", "smb", "local"]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "implicit_tls": false,
+              "ca_file": false
+            }
           }
         },
         {

@@ -18,6 +18,8 @@
   streams are kept apart.
 - [Authenticating with ssh-agent](ssh-agent.md) — where goft finds the agent,
   which keys it offers and in what order, and jobs run as a service.
+- [Transferring over FTPS](ftps.md) — explicit and implicit TLS, verifying the
+  server's certificate, `ca_file`, and servers that require session reuse.
 
 The examples on these pages are captured from real runs by the tests in
 [cmd/logsample_test.go](https://github.com/Max0n-1027/goft/blob/main/cmd/logsample_test.go), which start a real sftp

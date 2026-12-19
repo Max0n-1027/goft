@@ -171,6 +171,8 @@ func TestResolveDispatchesOnProtocol(t *testing.T) {
 		wantPort int
 	}{
 		{"ftp", config.Remote{Protocol: config.ProtocolFTP, Host: "h", NetrcFile: netrc}, 21},
+		{"ftps", config.Remote{Protocol: config.ProtocolFTPS, Host: "h", NetrcFile: netrc}, 21},
+		{"implicit ftps", config.Remote{Protocol: config.ProtocolFTPS, Host: "h", NetrcFile: netrc, ImplicitTLS: true}, 990},
 		{"sftp", config.Remote{Protocol: config.ProtocolSFTP, Host: "h", UseSSHConfig: &off}, 22},
 		{"smb", config.Remote{Protocol: config.ProtocolSMB, Host: "h", Share: "s", User: "u"}, 445},
 	} {

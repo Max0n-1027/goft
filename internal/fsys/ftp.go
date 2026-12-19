@@ -2,12 +2,15 @@ package fsys
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"net"
 	"net/textproto"
+	"os"
 	"path"
 	"strconv"
 	"sync"
@@ -29,6 +32,7 @@ type ftpFS struct {
 	open *connSet
 }
 
+// newFTP opens an ftp connection, or with protocol ftps one encrypted by TLS.
 func newFTP(ctx context.Context, r config.Remote) (FS, error) {
 	res, err := resolveFTP(r)
 	if err != nil {
@@ -37,6 +41,13 @@ func newFTP(ctx context.Context, r config.Remote) (FS, error) {
 	if res.User == "" || !res.Password.IsSet() {
 		return nil, i18n.Errorf("no ftp credentials for %s: set remote.user and remote.password, or add a machine entry to ~/.netrc", r.Host)
 	}
+	var tlsConf *tls.Config
+	if r.Protocol == config.ProtocolFTPS {
+		if tlsConf, err = ftpsConfig(res.Host, r.CAFile); err != nil {
+			return nil, err
+		}
+	}
+	implicit := tlsConf != nil && r.ImplicitTLS
 
 	addr := net.JoinHostPort(res.Host, strconv.Itoa(res.Port))
 	timeout := r.ConnectTimeoutOrDefault()
@@ -44,10 +55,21 @@ func newFTP(ctx context.Context, r config.Remote) (FS, error) {
 
 	// The library dials the control connection and every data connection
 	// through this, the control connection first. That one shares a deadline
-	// with the greeting and the login, lifted once logged in: they would
-	// otherwise wait for as long as a wedged server cared to say nothing. A
-	// data connection only has connect_timeout to be established, since what
-	// it then carries may rightly take hours.
+	// with the greeting, the TLS handshake and the login, lifted once logged
+	// in: they would otherwise wait for as long as a wedged server cared to say
+	// nothing. A data connection only has connect_timeout to be established,
+	// since what it then carries may rightly take hours.
+	//
+	// What is kept for abort is the connection under any TLS: closing that
+	// stops a stalled read at once, where closing TLS would first try to tell
+	// the server, over the connection that has stalled.
+	//
+	// The library leaves the TLS to this function wherever it is given one.
+	// It asks every ftps server to encrypt the data connections (PROT P), so
+	// each is wrapped here, in an [ftpsDataConn] that closes the way an upload
+	// needs; so is the control connection with implicit TLS. With explicit TLS
+	// the control connection starts in the clear and the library wraps it
+	// itself after AUTH TLS.
 	open := &connSet{}
 	var control net.Conn
 	dial := func(network, address string) (net.Conn, error) {
@@ -55,6 +77,9 @@ func newFTP(ctx context.Context, r config.Remote) (FS, error) {
 			c, err := (&net.Dialer{Timeout: timeout}).Dial(network, address)
 			if err != nil {
 				return nil, err
+			}
+			if tlsConf != nil {
+				return &ftpsDataConn{Conn: tls.Client(open.add(c), tlsConf), tcp: c}, nil
 			}
 			return open.add(c), nil
 		}
@@ -64,27 +89,137 @@ func newFTP(ctx context.Context, r config.Remote) (FS, error) {
 		}
 		_ = c.SetDeadline(deadline)
 		control = open.add(c)
+		if implicit {
+			return tls.Client(control, tlsConf), nil
+		}
 		return control, nil
 	}
-	conn, err := goftp.Dial(addr, goftp.DialWithDialFunc(dial))
+	opts := []goftp.DialOption{goftp.DialWithDialFunc(dial)}
+	switch {
+	case implicit:
+		opts = append(opts, goftp.DialWithTLS(tlsConf))
+	case tlsConf != nil:
+		opts = append(opts, goftp.DialWithExplicitTLS(tlsConf))
+	}
+	conn, err := goftp.Dial(addr, opts...)
 	if err != nil {
-		return nil, i18n.Errorf("dial %s: %w", addr, connectErr(err, timeout, deadline))
+		return nil, i18n.Errorf("dial %s: %w", addr, connectErr(certErr(err, r.CAFile), timeout, deadline))
 	}
 	// Login negotiates features and switches the connection to binary mode
 	// (TYPE I). That matters: in ASCII mode the server rewrites line endings,
-	// so sizes and hashes would never match.
+	// so sizes and hashes would never match. With explicit TLS it is also
+	// where the handshake happens, on the first command after AUTH TLS.
 	if err := conn.Login(res.User, string(res.Password)); err != nil {
 		_ = conn.Quit()
-		return nil, i18n.Errorf("ftp login as %s on %s: %w", res.User, addr, connectErr(err, timeout, deadline))
+		return nil, i18n.Errorf("ftp login as %s on %s: %w", res.User, addr, connectErr(certErr(err, r.CAFile), timeout, deadline))
 	}
 	_ = control.SetDeadline(time.Time{})
 
 	return &ftpFS{
 		root: r.Path,
-		desc: fmt.Sprintf("ftp://%s%s", addr, r.Path),
+		desc: fmt.Sprintf("%s://%s%s", r.Protocol, addr, r.Path),
 		conn: conn,
 		open: open,
 	}, nil
+}
+
+// ftpsConfig is the TLS configuration of an ftps connection to host.
+//
+// The server's certificate must name host and be signed by a CA this system
+// trusts, or with caFile by one of the CAs in that file and no other.
+//
+// The session cache lets each data connection resume the TLS session of the
+// control connection. Many servers insist on it — vsftpd, FileZilla Server and
+// ProFTPD among them — so that nobody but the client that logged in can open
+// a data connection, and refuse a transfer over a fresh session. Sessions are
+// filed under ServerName, set here even where Go would work it out, so that
+// the data connections, which go to other ports, find the one the control
+// connection left.
+func ftpsConfig(host, caFile string) (*tls.Config, error) {
+	conf := &tls.Config{
+		ServerName:         host,
+		MinVersion:         tls.VersionTLS12,
+		ClientSessionCache: tls.NewLRUClientSessionCache(0),
+	}
+	if caFile == "" {
+		return conf, nil
+	}
+	pem, err := os.ReadFile(caFile)
+	if err != nil {
+		return nil, i18n.Errorf("remote.ca_file: %w", err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(pem) {
+		return nil, i18n.Errorf("remote.ca_file %s holds no PEM certificate", caFile)
+	}
+	conf.RootCAs = pool
+	return conf, nil
+}
+
+// ftpsDataConn is the TLS of an ftps data connection, which after an upload
+// is closed in full rather than dropped.
+//
+// A TLS 1.3 server may send session tickets once the handshake is over, and
+// OpenSSL, under vsftpd and most other servers, does. On the data connection
+// of an upload nothing reads them. Closing a socket with data unread in it
+// resets the connection, and a reset throws away what was written but not yet
+// sent: the end of the file. vsftpd lost that and answered 426 "Failure
+// reading network stream" to any upload past a few dozen KiB.
+//
+// So once an upload is over, Close says so in TLS (close_notify) and in TCP,
+// and reads until the server closes its side, which it does once it has the
+// whole file. That wait is watched by io_timeout like the wait for the
+// server's reply that follows it.
+//
+// A connection that was read from carried a listing or a download. Those end
+// with the server closing, and where goft stops reading one early it has
+// nothing of its own still to deliver.
+type ftpsDataConn struct {
+	*tls.Conn
+	tcp  net.Conn // under the TLS, for the end of the stream
+	read bool
+}
+
+// Read implements net.Conn.
+func (c *ftpsDataConn) Read(p []byte) (int, error) {
+	c.read = true
+	return c.Conn.Read(p)
+}
+
+// Close implements net.Conn.
+func (c *ftpsDataConn) Close() error {
+	if !c.read {
+		c.finishUpload()
+	}
+	return c.Conn.Close()
+}
+
+// finishUpload ends the upload and waits for the server to close. Without a
+// handshake nothing was sent, and CloseWrite refuses to begin with.
+func (c *ftpsDataConn) finishUpload() {
+	if err := c.Conn.CloseWrite(); err != nil {
+		return
+	}
+	if tcp, ok := c.tcp.(interface{ CloseWrite() error }); ok {
+		_ = tcp.CloseWrite()
+	}
+	_, _ = io.Copy(io.Discard, c.Conn)
+}
+
+// certErr says what to do about a server certificate signed by a CA that is
+// not trusted, which is what a server with a certificate from a private CA
+// meets first. Any other failure is left to speak for itself: the library's
+// words for an expired certificate or one for another name are plain enough.
+func certErr(err error, caFile string) error {
+	var unknown x509.UnknownAuthorityError
+	switch {
+	case !errors.As(err, &unknown):
+		return err
+	case caFile == "":
+		return i18n.Errorf("%w: if a private CA signed the server's certificate, set remote.ca_file to that CA's certificate", err)
+	default:
+		return i18n.Errorf("%w: no CA in remote.ca_file %s signed the server's certificate", err, caFile)
+	}
 }
 
 func (f *ftpFS) abs(name string) string {

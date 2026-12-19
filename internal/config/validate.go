@@ -128,7 +128,9 @@ func validateRemote(c *Job, add addFunc) {
 		add(i18n.Errorf("remote.bandwidth_limit_mibs must be 0 or >= %v", MinBandwidthLimitMiBs))
 	}
 
-	protocols := []Protocol{ProtocolFTP, ProtocolSFTP, ProtocolSMB, ProtocolLocal}
+	validateTLS(c, add)
+
+	protocols := []Protocol{ProtocolFTP, ProtocolFTPS, ProtocolSFTP, ProtocolSMB, ProtocolLocal}
 	switch {
 	case c.Remote.Protocol == "":
 		add(i18n.Errorf("remote.protocol is required (%s)", quoted(protocols)))
@@ -152,6 +154,27 @@ func validateRemote(c *Job, add addFunc) {
 	}
 	if c.Remote.IOTimeout < 0 {
 		add(i18n.Errorf("remote.io_timeout must be >= 0 (0 turns it off)"))
+	}
+}
+
+// validateTLS refuses the TLS settings on a protocol other than ftps, rather
+// than ignoring them. Whoever writes implicit_tls or ca_file means the
+// connection to be encrypted, and a job with protocol ftp would send the
+// password in the clear without a word.
+func validateTLS(c *Job, add addFunc) {
+	if c.Remote.Protocol == ProtocolFTPS {
+		return
+	}
+	for _, unused := range []struct {
+		name string
+		set  bool
+	}{
+		{"implicit_tls", c.Remote.ImplicitTLS},
+		{"ca_file", c.Remote.CAFile != ""},
+	} {
+		if unused.set {
+			add(i18n.Errorf("remote.%s is only used with protocol ftps", unused.name))
+		}
 	}
 }
 

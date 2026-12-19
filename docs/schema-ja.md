@@ -90,8 +90,9 @@ goft: 設定 /etc/goft/goft.yaml に誤りがあります:
 - 各値の型。文字列、整数、数値、`true` か `false`、リスト、セクションのいずれかです。
 - 選択肢として許される値と、数値の範囲。
 - 時間の書き方。`ns`・`us`・`ms`・`s`・`m`・`h` の単位を付けた数で、`30s`、`5m`、`1h30m` のように書きます。`0` だけは単位が要りません。
-- 必須の設定。`name`、`direction`、`local.path`、`remote.protocol`、`remote.path` は常に必須です。ftp・sftp・smb では `remote.host`、smb では `remote.share`、`post_action: move` では `move_to` も必須です。
+- 必須の設定。`name`、`direction`、`local.path`、`remote.protocol`、`remote.path` は常に必須です。ftp・ftps・sftp・smb では `remote.host`、smb では `remote.share`、`post_action: move` では `move_to` も必須です。
 - ローカルのディレクトリ同士のコピーで使わない設定。`host`、`port`、`user`、`password`、`share` です。
+- `implicit_tls` と `ca_file` を書けるのは ftps のときだけであること。
 
 スキーマでは分からないことは、すべてのファイルがスキーマの検証を通った後に、これまでどおり全ジョブまとめて検査します。
 

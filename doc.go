@@ -1,7 +1,7 @@
 /*
-Goft watches directories and moves files over FTP, SFTP or SMB, or between two
-directories on the same machine, verifying every file it transfers. One process
-runs every job in its configuration, as a service, until it is stopped.
+Goft watches directories and moves files over FTP, FTPS, SFTP or SMB, or between
+two directories on the same machine, verifying every file it transfers. One
+process runs every job in its configuration, as a service, until it is stopped.
 
 Usage:
 
@@ -19,9 +19,17 @@ The commands are:
 
 Each job moves files one way: a send job from a local directory to the other
 side, a recv job from the other side to a local directory. The other side is a
-server reached over ftp, sftp or smb, or — with protocol: local — a second
-directory on this machine. The engine does not know which: everything below is
-the same either way.
+server reached over ftp, ftps, sftp or smb, or — with protocol: local — a
+second directory on this machine. The engine does not know which: everything
+below is the same either way.
+
+ftps is ftp with the login and every file encrypted by TLS: asked for with
+AUTH TLS on port 21, or with implicit_tls spoken from the first byte on port
+990. The server's certificate must name the host and be signed by a CA this
+machine trusts, or by one in the PEM file remote.ca_file names. A job never
+falls back to sending its password in the clear: a server that cannot be
+verified, or will not speak TLS, is not logged in to. docs/ftps.md has the
+details.
 
 For every file it finds on the sending side, goft waits until the file has
 stopped changing, writes it to the receiving side under a temporary name,
@@ -89,7 +97,7 @@ written; docs/schema.md shows how.
 Credentials need not be written in plain text. Any ${VAR} in a value is
 replaced from the environment, and one that is not set is an error; a $ not
 followed by a brace is an ordinary character. sftp fills in whatever is left
-out from ~/.ssh/config, and ftp does the same from ~/.netrc
+out from ~/.ssh/config, and ftp and ftps do the same from ~/.netrc
 (%USERPROFILE%\.netrc on Windows); sftp also takes keys from ssh-agent, as ssh
 does. On Windows a generic credential registered as goft:<protocol>://<host>
 supplies the user and password for any protocol, and is read before those

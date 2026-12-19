@@ -9,9 +9,9 @@ package i18n
 // types; only the sentence around them is translated.
 var japanese = map[string]string{
 	// The command line: descriptions, flags and the help cobra adds.
-	"Transfer files between a local directory and an FTP, SFTP or SMB server, or another directory.\n\n" +
+	"Transfer files between a local directory and an FTP, FTPS, SFTP or SMB server, or another directory.\n\n" +
 		"Without a command, goft runs every enabled job in its configuration and keeps\n" +
-		"watching until it is stopped. --run-once runs the named jobs once instead.": "ローカルのディレクトリと FTP・SFTP・SMB サーバー、または別のディレクトリとの間でファイルを転送します。\n\n" +
+		"watching until it is stopped. --run-once runs the named jobs once instead.": "ローカルのディレクトリと FTP・FTPS・SFTP・SMB サーバー、または別のディレクトリとの間でファイルを転送します。\n\n" +
 		"コマンドを付けずに実行すると、設定にある有効なジョブをすべて動かし、止められるまで監視を続けます。\n" +
 		"--run-once を付けると、指定したジョブを1回だけ実行します。",
 	"path to the configuration file":                                                                          "設定ファイルのパス",
@@ -48,16 +48,16 @@ var japanese = map[string]string{
 	"FROM -> TO": "転送元 -> 転送先",
 	"enabled":    "有効",
 	"disabled":   "無効",
-	"Transfer files between a local directory and an FTP, SFTP or SMB server, or another directory": "ローカルのディレクトリと FTP・SFTP・SMB サーバー、または別のディレクトリとの間でファイルを転送する",
-	"force human readable output on stdout":                                                         "人が読む形式の出力を必ず標準出力に出す",
-	"suppress human readable output on stdout":                                                      "人が読む形式の出力を標準出力に出さない",
-	"language to write in, en or ja (default: from GOFT_LANG or the locale)":                        "表示する言語。en か ja（既定は GOFT_LANG かロケールで決まる）",
-	"Print the goft version":                                                                        "goft のバージョンを表示する",
-	"help for %s":                                                                                   "%s のヘルプを表示する",
-	"disable completion descriptions":                                                               "補完候補の説明を表示しない",
-	"Help about any command":                                                                        "コマンドのヘルプを表示する",
-	"Generate the autocompletion script for the specified shell":                                    "指定したシェル用の補完スクリプトを生成する",
-	"Generate the autocompletion script for %s":                                                     "%s 用の補完スクリプトを生成する",
+	"Transfer files between a local directory and an FTP, FTPS, SFTP or SMB server, or another directory": "ローカルのディレクトリと FTP・FTPS・SFTP・SMB サーバー、または別のディレクトリとの間でファイルを転送する",
+	"force human readable output on stdout":                                  "人が読む形式の出力を必ず標準出力に出す",
+	"suppress human readable output on stdout":                               "人が読む形式の出力を標準出力に出さない",
+	"language to write in, en or ja (default: from GOFT_LANG or the locale)": "表示する言語。en か ja（既定は GOFT_LANG かロケールで決まる）",
+	"Print the goft version":                                                 "goft のバージョンを表示する",
+	"help for %s":                                                            "%s のヘルプを表示する",
+	"disable completion descriptions":                                        "補完候補の説明を表示しない",
+	"Help about any command":                                                 "コマンドのヘルプを表示する",
+	"Generate the autocompletion script for the specified shell":             "指定したシェル用の補完スクリプトを生成する",
+	"Generate the autocompletion script for %s":                              "%s 用の補完スクリプトを生成する",
 	"Help provides help for any command in the application.\n" +
 		"Simply type %s help [path to command] for full details.": "任意のコマンドのヘルプを表示します。\n" +
 		"詳しくは %s help [コマンドのパス] と入力してください。",
@@ -273,6 +273,7 @@ var japanese = map[string]string{
 	"remote.io_timeout must be >= 0 (0 turns it off)":  "remote.io_timeout は 0 以上にしてください（0 で無効）",
 	"remote.bandwidth_limit_mibs must be 0 or >= %v":   "remote.bandwidth_limit_mibs は 0（制限なし）か %v 以上にしてください",
 	"remote.%s is not used with protocol local":        "protocol が local のときは remote.%s を使いません",
+	"remote.%s is only used with protocol ftps":        "remote.%s を使うのは protocol が ftps のときだけです",
 	"remote.path %q is not a directory":                "remote.path %q はディレクトリではありません",
 	"remote.path %q: %v":                               "remote.path %q: %v",
 	"remote.path %q is inside local.path %q: the two sides of a transfer must be separate directories": "remote.path %q が local.path %q の中にあります。転送の両側は別々のディレクトリにしてください",
@@ -321,8 +322,12 @@ var japanese = map[string]string{
 	"%w: nothing moved for %v, so the connection was dropped (%v)": "%w: %v のあいだデータが流れなかったため、接続を切りました（%v）",
 	"dial %s: %w": "%s に接続できません: %w",
 	"no ftp credentials for %s: set remote.user and remote.password, or add a machine entry to ~/.netrc": "%s の ftp の資格情報がありません。remote.user と remote.password を設定するか、~/.netrc に machine の行を追加してください",
-	"ftp login as %s on %s: %w": "%[2]s に %[1]s としてログインできません: %[3]w",
-	"no smb credentials for %s: set remote.user and remote.password, or register %q with cmdkey": "%s の smb の資格情報がありません。remote.user と remote.password を設定するか、cmdkey で %q を登録してください",
+	"ftp login as %s on %s: %w":                  "%[2]s に %[1]s としてログインできません: %[3]w",
+	"remote.ca_file: %w":                         "remote.ca_file: %w",
+	"remote.ca_file %s holds no PEM certificate": "remote.ca_file %s に PEM 形式の証明書がありません",
+	"%w: if a private CA signed the server's certificate, set remote.ca_file to that CA's certificate": "%w: サーバー証明書がプライベート CA の署名なら、remote.ca_file にその CA の証明書を指定してください",
+	"%w: no CA in remote.ca_file %s signed the server's certificate":                                   "%w: サーバー証明書は remote.ca_file %s のどの CA の署名でもありません",
+	"no smb credentials for %s: set remote.user and remote.password, or register %q with cmdkey":       "%s の smb の資格情報がありません。remote.user と remote.password を設定するか、cmdkey で %q を登録してください",
 	"smb session with %s: %w":           "%s との SMB セッションを確立できません: %w",
 	"mount share %q on %s: %w":          "%[2]s の共有 %[1]q をマウントできません: %[3]w",
 	"%s is a file, not a directory: %w": "%s はディレクトリではなくファイルです: %w",
