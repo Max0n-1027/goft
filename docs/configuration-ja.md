@@ -71,7 +71,7 @@ jobs:
 | 設定 | 既定値 | 意味 |
 |---|---|---|
 | `service.log` | [ログ](#ログ)を参照 | サービス自身のログ。開始、停止、起動の失敗を記録する |
-| `service.lock_dir` | [ロック](service-ja.md#ロック)を参照 | 同じジョブの二重実行を防ぐロックファイルを置くディレクトリ |
+| `service.lock_dir` | [ロック](service-ja.md#ロック)を参照 | ロックファイルを置くディレクトリ。2つのプロセスが同じジョブを実行したり、同じログファイルに書いたりするのを防ぐ |
 | `job_files` | なし | ファイル名、またはそのリスト。`*`・`?`・`[` を含むパターンは何にも一致しなくてもよいが、普通の名前のファイルは存在しなければならない。重複して一致したファイルは1回だけ読む |
 | `jobs` | なし | ジョブのリスト。ジョブファイルと合わせて1つ以上必要 |
 
@@ -204,6 +204,7 @@ goft: 設定 /etc/goft/goft.yaml に誤りがあります:
 **2. `${NAME}` を置き換えてから、ジョブを1つずつ検査します。**
 
 - `local.path` が存在し、ディレクトリであること
+- `include` と `exclude` のパターンが、正しい形で書かれていること。たとえば `[a` は、`]` がないので誤りです
 - `post_action: move` は `send` のジョブだけにあり、`move_to` が `local.path` の外にあること
 - `remove_empty_dirs` は `post_action` が `delete` か `move` のときだけにあること
 - `on_exists: update` と `delete_extraneous` は `post_action: none` のときだけ、`max_delete` は `delete_extraneous` があるときだけにあること
@@ -221,7 +222,7 @@ goft: 設定 /etc/goft/goft.yaml に誤りがあります:
 
 **警告**では goft は止まりません。ジョブのログと `goft test` に出ます。対象は、`stable_duration: 0`、`insecure_skip_host_key_check`、`recursive` のない `remove_empty_dirs`、`max_delete` のない `delete_extraneous` です。
 
-`include` と `exclude` のパターンの書き方は検査しません。`[a` のような誤ったパターンは、何にも一致しないだけです。パターンが何を選ぶかは `--dry-run` で確かめられます。
+正しい形のパターンが意図どおりのものかどうかは、goft には分かりません。パターンが何を選ぶかは `--dry-run` で確かめられます。
 
 ## エディタで検証する
 
@@ -267,3 +268,8 @@ goft schema > goft.schema.json
 | 値のない設定（`port:`） | 書かなかったものとみなす | エラー。行を削除する |
 
 **v0.4 から。** `goft service install` と `goft service uninstall` はなくなりました。Windows サービスは [`sc.exe` で登録](service-ja.md#windows)します。登録済みのサービスは、そのまま動きます。
+
+**v0.5 から。** 以前は気づかないまま動いていた次の2つを、エラーにします。
+
+- `include` と `exclude` の誤ったパターン。以前は何にも一致しませんでした。
+- 別の goft プロセスが書いているログファイルを使う実行。以前は互いのレコードを壊していました。サービスや別の実行が同じファイルに書いている間に、手作業や cron で動かすジョブには、[専用の `log.path`](logging-ja.md#ファイルとローテーション) を設定してください。

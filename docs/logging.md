@@ -155,7 +155,7 @@ A full file is renamed with the time added to its name, and compressed unless `c
 
 - **New log files can be read only by the account goft runs as** (mode 0600). Grant others access if a log shipper runs under another account.
 - **Several jobs may share a file**, if their rotation settings are the same. `job` tells their records apart.
-- **Two goft processes must not share one.** They overwrite parts of each other's records. A `--run-once` beside a running service therefore needs its own `log.path` if its job shares a file with a job of the service, or if two configurations name the same file.
+- **Two goft processes cannot.** goft [locks the file](service.md#locks) it writes, and a second process is refused with exit status 2 rather than let the two damage each other's records. A job that is run with `--run-once` beside the service therefore needs a `log.path` that no job of the service uses. The same goes for jobs that cron may run at the same time.
 
 ## Queries with jq
 

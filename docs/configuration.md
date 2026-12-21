@@ -71,7 +71,7 @@ jobs:
 | Setting | Default | Meaning |
 |---|---|---|
 | `service.log` | see [Log](#log) | The log of the service itself: starting, stopping, a start that failed |
-| `service.lock_dir` | see [Locks](service.md#locks) | The directory for the lock files that keep a job from running twice |
+| `service.lock_dir` | see [Locks](service.md#locks) | The directory for the lock files that keep two processes from running one job or writing one log file |
 | `job_files` | none | One file name or a list of them. A pattern with `*`, `?` or `[` may match nothing; a plain name must exist. A file matched twice is read once. |
 | `jobs` | none | The list of jobs. At least one job is needed, here or in a job file. |
 
@@ -204,6 +204,7 @@ line 17: job invoice-upload: log.level "INFO" is invalid (debug | info | warn | 
 **2. Each job on its own**, once `${NAME}` has been replaced:
 
 - `local.path` exists and is a directory.
+- Every pattern in `include` and `exclude` is well formed. `[a` is not, since the `]` is missing.
 - `post_action: move` is on a `send` job, and `move_to` is outside `local.path`.
 - `remove_empty_dirs` comes with `post_action: delete` or `move`.
 - `on_exists: update` and `delete_extraneous` come with `post_action: none`, and `max_delete` with `delete_extraneous`.
@@ -221,7 +222,7 @@ A server is compared by the name in `host`, so goft does not notice that an alia
 
 **Warnings** do not stop goft. They appear in the job's log and in `goft test`: `stable_duration: 0`, `insecure_skip_host_key_check`, `remove_empty_dirs` without `recursive`, and `delete_extraneous` without `max_delete`.
 
-The patterns in `include` and `exclude` are not checked: a malformed one, such as `[a`, never matches anything. `--dry-run` shows what a pattern selects.
+goft cannot tell whether a well-formed pattern is the one you meant. `--dry-run` shows what it selects.
 
 ## Checking the file in an editor
 
@@ -243,7 +244,7 @@ It is also in every release archive and in the repository, as `schema/goft.schem
 
 ## Upgrading
 
-Run `goft -c goft.yaml jobs` with the new version before restarting the service. It reports whatever needs changing.
+Run `goft -c goft.yaml jobs` with the new version before restarting the service. It reports what has to change in the file.
 
 **From before v0.3.** A file described one job, and the command chose the direction. Move its settings under `jobs:`, as an item with a `name` and a `direction`.
 
@@ -267,3 +268,8 @@ Run `goft -c goft.yaml jobs` with the new version before restarting the service.
 | A setting with no value (`port:`) | Left out | Refused; remove the line |
 
 **From v0.4.** `goft service install` and `goft service uninstall` are gone; the Windows service is [registered with `sc.exe`](service.md#windows). A service that is already registered goes on working.
+
+**From v0.5.** Two mistakes that used to pass unnoticed are refused:
+
+- a malformed pattern in `include` or `exclude`, which never matched anything;
+- a run whose log file another goft process is writing, which damaged the records of both. A job that is run by hand or by cron while the service, or another run, writes to the same file needs [a `log.path` of its own](logging.md#files-and-rotation).

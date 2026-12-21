@@ -383,10 +383,11 @@ type Service struct {
 	// stopping, a job that could not start — as opposed to what its jobs do,
 	// which each job's own log records.
 	Log Log `mapstructure:"log"`
-	// LockDir holds a lock for each running job, so that the same job is
-	// never run by two processes at once. It defaults to goft\locks under
-	// ProgramData on Windows, shared by every account, and elsewhere to a
-	// goft-<uid> directory of the account's own under the temporary directory.
+	// LockDir holds a lock for each running job and each open log file, so
+	// that no two processes run the same job or write the same log at once. It
+	// defaults to goft\locks under ProgramData on Windows, shared by every
+	// account, and elsewhere to a goft-<uid> directory of the account's own
+	// under the temporary directory.
 	LockDir string `mapstructure:"lock_dir"`
 }
 

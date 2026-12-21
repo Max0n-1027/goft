@@ -124,3 +124,59 @@ func TestAnUnwritableDirectoryIsReported(t *testing.T) {
 		t.Errorf("Acquire under a file = %v, want an error that is not ErrHeld", err)
 	}
 }
+
+func TestALogFileHasOneWriter(t *testing.T) {
+	dir := t.TempDir()
+	const path = "/var/log/goft/jobs.log"
+	first, err := AcquireLog(dir, path, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = AcquireLog(dir, path, path)
+	if !errors.Is(err, ErrLogHeld) {
+		t.Fatalf("second AcquireLog = %v, want ErrLogHeld", err)
+	}
+	for _, want := range []string{path, "pid " + strconv.Itoa(os.Getpid())} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error = %v, want it to mention %q", err, want)
+		}
+	}
+
+	// A log of the same name elsewhere is another log.
+	other, err := AcquireLog(dir, "/srv/jobs.log", "/srv/jobs.log")
+	if err != nil {
+		t.Fatalf("a lock on one log held another: %v", err)
+	}
+	defer other.Release()
+
+	if err := first.Release(); err != nil {
+		t.Fatal(err)
+	}
+	again, err := AcquireLog(dir, path, path)
+	if err != nil {
+		t.Fatalf("AcquireLog after Release = %v", err)
+	}
+	defer again.Release()
+}
+
+func TestLockFileNamesStayWithinWhatAFileSystemAllows(t *testing.T) {
+	// 255 bytes is the limit nearly everywhere, and each of these characters
+	// is written as nine.
+	long := strings.Repeat("請", 80)
+	for _, name := range []string{FileName(long, origin), LogFileName("/var/log/" + long + ".log")} {
+		if len(name) > 255 {
+			t.Errorf("%d bytes: %s", len(name), name)
+		}
+	}
+	// What is cut from the name still tells two locks apart.
+	if FileName(long+"a", origin) == FileName(long+"b", origin) {
+		t.Error("two long names that differ at the end share a lock file")
+	}
+
+	l, err := Acquire(t.TempDir(), long, origin)
+	if err != nil {
+		t.Fatalf("Acquire under a long name = %v", err)
+	}
+	defer l.Release()
+}

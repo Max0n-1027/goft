@@ -14,7 +14,7 @@
 | `internal/engine` | 転送の周期。計画、ワーカー、再試行、削除 |
 | `internal/scan` | ファイルを選び、書き終わるのを待つ |
 | `internal/fsys` | ローカルのディレクトリと全プロトコルに共通のファイルシステムのインターフェイス。資格情報、タイムアウト、帯域も扱う |
-| `internal/verify`、`internal/postact`、`internal/lock` | 検証、転送後の転送元の扱い、ジョブのロック |
+| `internal/verify`、`internal/postact`、`internal/lock` | 検証、転送後の転送元の扱い、ジョブとログのロック |
 | `internal/logging`、`internal/console`、`internal/i18n` | JSON のログ、画面表示、翻訳 |
 | `internal/sftptest`、`internal/ftptest`、`internal/nettest` | テスト用のサーバー |
 | `schema` | JSON Schema。実行ファイルに埋め込む |

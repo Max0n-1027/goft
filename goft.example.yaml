@@ -28,9 +28,10 @@ service:
   log:
     path: /var/log/goft/goft.log
 
-  # Where the locks are kept that stop a job from running twice at once. Set it
-  # when goft runs under several accounts, or with systemd's PrivateTmp. The
-  # default is /tmp/goft-<uid>, or %ProgramData%\goft\locks on Windows.
+  # Where the locks are kept that stop two processes from running one job or
+  # writing one log file. Set it when goft runs under several accounts, or with
+  # systemd's PrivateTmp. The default is /tmp/goft-<uid>, or on Windows
+  # %ProgramData%\goft\locks.
   # lock_dir: /var/lib/goft/locks
 
 # More jobs, from files that hold a jobs: list and nothing else.
