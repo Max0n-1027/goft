@@ -1,79 +1,73 @@
 /*
-Goft watches directories and moves files over FTP, FTPS, SFTP or SMB, or between
-two directories on the same machine, verifying every file it transfers. One
-process runs every job in its configuration, as a service, until it is stopped.
+Goft transfers files between a local directory and an FTP, FTPS, SFTP or SMB
+server, or a second directory on the same machine, and verifies every file it
+transfers. One process runs all the jobs of a YAML configuration, as a service
+that keeps watching or once from the command line, and records the outcome of
+every file as JSON Lines.
 
 Usage:
 
-	goft [flags]                    run every enabled job until stopped
-	goft --run-once <job> [flags]   run a job once; repeat for several
+	goft [flags]                      run every enabled job until stopped
+	goft --run-once <job> [flags]     run a job once; repeat for several
+	goft --dry-run [flags]            list what would be done, without doing it
 	goft <command> [flags]
 
 The commands are:
 
-	jobs                  list the jobs in the configuration
-	test [job...]         check the configuration and each job's connection
-	                      without transferring anything
-	schema                print the JSON Schema of the configuration file
-	version               print the build information
+	jobs                  check the configuration and list its jobs
+	test [job...]         check the configuration, then connect as the jobs would
+	schema                print the JSON Schema of the configuration
+	completion <shell>    print a completion script for bash, zsh, fish or powershell
+	version               print the version, commit and build date
+	help [command]        print help
 
-Each job moves files one way: a send job from a local directory to the other
-side, a recv job from the other side to a local directory. The other side is a
-server reached over ftp, ftps, sftp or smb, or — with protocol: local — a
-second directory on this machine. The engine does not know which: everything
-below is the same either way.
+The flags are:
 
-ftps is ftp with the login and every file encrypted by TLS: asked for with
-AUTH TLS on port 21, or with implicit_tls spoken from the first byte on port
-990. The server's certificate must name the host and be signed by a CA this
-machine trusts, or by one in the PEM file remote.ca_file names. A job never
-falls back to sending its password in the clear: a server that cannot be
-verified, or will not speak TLS, is not logged in to. docs/ftps.md has the
-details.
+	-c, --config path     the configuration file
+	    --run-once job    run this job once and exit
+	    --dry-run         list what would be transferred or deleted, and stop
+	    --log-level level use debug, info, warn or error in place of every log.level
+	    --console         print readable output, also as a service
+	    --no-console      print none
+	    --lang language   speak en or ja
 
-For every file it finds on the sending side, goft waits until the file has
-stopped changing, writes it to the receiving side under a temporary name,
-verifies it, renames it onto its final name only once verification passed, and
-then applies the configured post-transfer action to the source. With
-remove_empty_dirs it also removes a sending directory that the transfer took the
-last file out of, and its parent if that leaves it empty; the sending root
-itself is never removed. A file therefore only appears under its real name on
-the receiving side once it is complete and verified; a process killed
-mid-transfer leaves nothing behind but a .goft.tmp file, which the next run
-overwrites. A retry writes under a name of its own, <name>.2.goft.tmp, since the
-attempt it replaces may still be in progress at the other end.
+--run-once and --dry-run belong to goft itself, the others to any command.
+Without --config, goft looks for goft.yaml in the current directory, then for
+goft/goft.yaml in the user's configuration directory, then for
+/etc/goft/goft.yaml, or %ProgramData%\goft\goft.yaml on Windows.
 
-A job can keep a copy in step instead, as rsync --times --delete does. With
-on_exists: update a file is sent only when the destination has none of that
-name, or one whose size or modification time, to the second, differs from the
-source's, and the copy is given the source's time. delete_extraneous also
-deletes what the destination holds and the source does not, looked at through
-the job's own include, exclude and recursive, so nothing the job would not
-have sent is ever deleted; max_delete stops a cycle deleting anything at all
-when it would delete more files than that. Both need post_action: none.
-docs/sync.md has the details.
+# Transferring a file
 
-Writing onto a Windows disk — a recv job, or a send job with protocol: local —
-refuses a file whose name that platform would store as something else: a colon,
-which opens an NTFS alternate data stream, a trailing dot or space, which is
-dropped, or a reserved device name. Such a file is recorded as failed rather
-than written, because reading it back would find it again and verification
-would pass over a file no other program can see. Two files whose names differ
-only in case are not sent either when the destination cannot tell them apart;
-remote.case_insensitive says so for a server goft cannot ask, such as OpenSSH
-on Windows.
+A send job takes files from the local directory to the remote side, a recv job
+from the remote side to the local directory. Both work alike. For each file at
+the source that include and exclude select, goft
+
+ 1. waits until its size and modification time have stayed the same for
+    stable_duration,
+ 2. writes it at the destination under a temporary name, <name>.goft.tmp,
+ 3. verifies the copy: by default it reads it back and compares xxHash,
+ 4. renames it to its final name,
+ 5. leaves, deletes or moves the source file, as post_action says, and
+ 6. records the outcome in the log.
+
+A file is therefore complete and verified by the time it appears under its own
+name, and a source file is deleted or moved only after that. A process that is
+killed leaves at most a temporary file, which a later attempt overwrites.
+
+A file that fails is tried again over a new connection, as retry says, unless
+the error would only repeat itself. It does not keep the others from being
+transferred.
+
+on_exists decides what happens when the name is taken: skip, overwrite or
+update. With update, a file is sent when its size or modification time differs
+from the copy's, and delete_extraneous deletes what the source no longer has.
+Together they keep the destination in step with the source, as rsync --times
+--delete does. max_delete limits how much one cycle may delete.
 
 # Configuration
 
-One YAML file describes the service and its jobs. job_files names more files,
-each holding a jobs: list and nothing else; a pattern may match nothing, while
-a name written out in full must exist.
+A minimal configuration:
 
-	service:
-	  log:
-	    path: /var/log/goft/goft.log
-	job_files:
-	  - jobs.d/*.yaml
 	jobs:
 	  - name: invoice-upload
 	    direction: send
@@ -81,113 +75,64 @@ a name written out in full must exist.
 	      path: /data/out/invoice
 	    remote:
 	      protocol: sftp
-	      host: invoice-sftp        # a ~/.ssh/config Host alias works here
+	      host: sftp.example.com
+	      user: uploader
 	      path: /upload/invoice
-	    include: ["*.csv"]
-	    post_action: move
-	    move_to: /data/done/invoice
-	    log:
-	      path: /var/log/goft/invoice-upload.log
 
-A job needs a name, unique ignoring case, and a direction, send or recv;
-enabled: false keeps the service from running it while leaving it runnable by
-name. A relative path is resolved against the directory of the file it is
-written in. Every job is checked at startup, alone and against the others —
-two jobs taking from one directory when either deletes or moves what it sends,
-or jobs passing files round in a loop, are refused — and one mistake stops goft
-starting at all.
+job_files names more files to read jobs from, and service holds the settings of
+the process: its own log and the directory of the locks. ${NAME} in a value is
+replaced from the environment, and a relative path is resolved against the
+directory of the file it is written in.
 
-Before that, every file is checked against the JSON Schema of the
-configuration, which "goft schema" prints and schema/goft.schema.json holds: a
-setting goft does not have, misspelt or in capitals, a value of the wrong type
-or a choice that does not exist is reported on its line, and stops goft too. An
-editor that understands JSON Schema can check the files against it as they are
-written; docs/schema.md shows how.
+Every file is checked against the JSON Schema that "goft schema" prints, and the
+jobs are then checked one by one and against each other. A single mistake stops
+goft before any job starts.
 
-Credentials need not be written in plain text. Any ${VAR} in a value is
-replaced from the environment, and one that is not set is an error; a $ not
-followed by a brace is an ordinary character. sftp fills in whatever is left
-out from ~/.ssh/config, and ftp and ftps do the same from ~/.netrc
-(%USERPROFILE%\.netrc on Windows); sftp also takes keys from ssh-agent, as ssh
-does. On Windows a generic credential registered as goft:<protocol>://<host>
-supplies the user and password for any protocol, and is read before those
-files:
+A user and password that are left out are taken from the Windows Credential
+Manager, then from ~/.netrc for ftp and ftps. sftp reads ~/.ssh/config, signs in
+with the keys it names, those in ~/.ssh and those in ssh-agent, and connects
+only to servers in known_hosts. ftps always verifies the server's certificate.
+"goft test" shows which settings were used and where each came from.
 
-	cmdkey /generic:goft:ftp://invoice-ftp /user:uploader /pass:secret
+# Running as a service
 
-Run "goft test" to see the values that were resolved and where each one came
-from.
+Without --run-once, goft runs every enabled job side by side, each in cycles
+poll_interval apart. Either all of them start or none does. On Ctrl+C, SIGTERM
+or a stop from the Windows service manager, goft starts no new file, finishes
+those under way and exits.
 
-remote.bandwidth_limit_mibs caps the file data a job moves to and from its
-remote side, in MiB/s, for all of its workers together rather than for each:
-what is sent and received, and what is read back from that side to verify or
-compare a file. 0, the default, is no limit.
+A job holds a lock while it runs, so a second process that tries to run it is
+refused.
 
-goft.example.yaml documents every setting, README.md covers the behaviour worth
-knowing before putting a job into service, and docs/service.md how the service
-runs its jobs.
-
-# The service
-
-Without --run-once, goft runs every enabled job side by side, each watching its
-own directory, until Ctrl+C, SIGTERM or the Windows service manager stops it.
-Every job starts or none does. The service writes its own log, service.log,
-recording which configuration and jobs it started with and when it stopped;
-each job writes to its own log.
-
-Every job holds a lock while it runs, so the same job is never run by two
-processes at once: a --run-once of a job the service is running is refused with
-exit status 2. Locks are kept in service.lock_dir, by default
-%ProgramData%\goft\locks on Windows and /tmp/goft-<uid> elsewhere.
-
-On Windows, goft runs as a service when the service manager starts it. It is
-registered like any other service, with sc.exe create or New-Service, to run
-goft.exe with -c and the configuration:
+On Windows, goft is registered as a service with sc.exe or New-Service:
 
 	sc.exe create goft binpath= "C:\goft\goft.exe -c C:\ProgramData\goft\goft.yaml" start= auto
 
-A service has no console, so every log must name a file. Starting and stopping
-are written to the Application event log, with the service's name as the
-source, which goft registers the first time the service starts.
-
-# Flags
-
-	-c, --config     path to the configuration file
-	    --run-once   run the named job once and exit; repeat for several
-	    --dry-run    list what would be transferred, without touching the
-	                 destination: for the --run-once jobs, or every enabled job
-	    --log-level  override log.level of the service and every job
-	                 (debug | info | warn | error)
-	    --console    force human readable output on stdout
-	    --no-console suppress human readable output on stdout
-	    --lang       language to write in, en or ja
-
 # Output
 
-The JSON Lines log is the record of what happened; the human readable output on
-stdout is for whoever is watching. --run-once prints it by default and the
-service does not. When no log file is configured and the console output is on,
-the JSON log goes to stderr so that the two never mix.
+The log is the record: JSON Lines, always in English, one file for each job and
+one for the service. Without log.path it goes to stdout, or to stderr while the
+readable output is on.
 
-What goft says to a person — the console, goft test, help and error messages —
-is in English or Japanese: --lang decides, then GOFT_LANG, then the locale
-(LANGUAGE, LC_ALL, LC_MESSAGES, LANG), then on Windows the account's display
-language, and anything else is English. The log is in English whatever the
-language, so that the same event is always written the same way.
+The readable output is for a person watching. It is on for --run-once and
+--dry-run and off for the service. It is in English or Japanese, as are help,
+"goft test" and error messages: --lang decides, then GOFT_LANG, then the locale,
+then on Windows the display language.
 
 # Exit status
 
-	0  finished normally, including the service stopping on a signal
-	1  the run completed but at least one file failed, or a deletion failed or
-	   was held back by max_delete
-	2  the run could not be completed: bad configuration, the connection failed,
-	   the job was locked by another goft, or it was stopped before it finished
+	0  everything went through, or the service was stopped
+	1  a file failed, or a deletion failed or was refused by max_delete
+	2  the run could not start or finish: a mistake in the configuration or on
+	   the command line, no connection, a job another process is running, or an
+	   interruption
 
-With several --run-once, the worst of them decides. goft test exits 2 when a
-job it checked cannot be used as configured; each job is checked in the
-direction it runs, so a read-only account is a good setup for a recv job.
+With several jobs, the worst status counts.
 
-Ctrl+C or SIGTERM stops every job from starting anything new; a file already
-being transferred is finished first.
+# More
+
+README.md introduces goft, and docs/README.md is the index of the full
+documentation, in English and Japanese. goft.example.yaml is a configuration to
+start from.
 */
 package main

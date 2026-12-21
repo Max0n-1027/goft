@@ -1,301 +1,170 @@
 # yaml-language-server: $schema=schema/goft.schema.json
 #
-# goft configuration.
+# An example configuration for goft, to copy and cut down.
 #
-# The line above points an editor that understands JSON Schema at the schema
-# goft checks this file against when it starts, so that it is checked as it is
-# written too. The path is relative to this file: schema/goft.schema.json is
-# there in a release and in the repository, and `goft schema` prints it. See
-# docs/schema.md.
+# The line above lets an editor that understands JSON Schema check this file as
+# you type. Its path is relative to this file; "goft schema" prints the schema.
 #
-# One process runs every enabled job below, watching each until it is stopped:
+# A job needs only name, direction, local.path and remote. The values written
+# out below are this example's; a setting that is commented out shows its
+# default, unless its comment says otherwise. docs/configuration.md lists every
+# setting with its default, and the rules for writing values:
 #
-#   goft -c /etc/goft/goft.yaml                       run as a service
-#   goft -c /etc/goft/goft.yaml --run-once invoice-upload    one job, once
-#   goft -c /etc/goft/goft.yaml jobs                  list the jobs
+#   - setting names are lower case, and one goft does not have is an error
+#   - a duration needs a unit: 30s, 5m, 1h30m
+#   - ${NAME} in a value is replaced from the environment
+#   - a relative path starts from the directory of the file it is written in
 #
-# Every setting is written in lower case, as below, and one goft does not have
-# stops it at startup.
+# Check the file after editing it, then try the connection:
 #
-# ${NAME} in any value is replaced from the environment, and a variable that is
-# not set stops goft at startup. A `$` on its own is an ordinary character.
-#
-# A relative path on this machine is resolved against the directory of the file
-# it is written in, and recorded in the log in full.
+#   goft -c goft.yaml jobs
+#   goft -c goft.yaml test
 
-# What belongs to the process rather than to any one job.
+# --- The process ------------------------------------------------------------
+
 service:
-  # Where the service records what happens to it: starting, stopping, a job
-  # that could not start. Each job writes what it does to its own log, below.
-  # The same settings as a job's log; left out, it goes to stdout, or to
-  # stderr when the human readable console has stdout. Running as a Windows
-  # service, where stdout goes nowhere, a path is required.
+  # The service's own log: starting, stopping, and a start that failed. It takes
+  # the same settings as a job's log, below. The Windows service needs a path.
   log:
     path: /var/log/goft/goft.log
-    level: info
-  # Each running job holds a lock here, so that the same job is never run by
-  # two processes at once. Defaults to C:\ProgramData\goft\locks on Windows,
-  # and elsewhere to /tmp/goft-<uid>, private to the account goft runs as. Set
-  # it when the service and a person running --run-once by hand would not see
-  # the same one: a different account, or systemd's PrivateTmp.
+
+  # Where the locks are kept that stop a job from running twice at once. Set it
+  # when goft runs under several accounts, or with systemd's PrivateTmp. The
+  # default is /tmp/goft-<uid>, or %ProgramData%\goft\locks on Windows.
   # lock_dir: /var/lib/goft/locks
 
-# More jobs, from other files: each holds a jobs: list like the one below and
-# nothing else. A pattern may match nothing; a name written out must exist.
+# More jobs, from files that hold a jobs: list and nothing else.
 # job_files:
 #   - jobs.d/*.yaml
 
-# The jobs. Every job is checked at startup, alone and against the others, and
-# one that is wrong stops goft starting at all.
+# --- The jobs ---------------------------------------------------------------
+
 jobs:
-  # Unique; shown in every log record, and how --run-once and goft jobs name it.
-  - name: invoice-upload
-    # send moves files from local to remote, recv from remote to local.
-    direction: send
-    # false leaves the job out of the service; --run-once can still run it.
-    # enabled: true
+  - name: invoice-upload          # unique; used in the log and by --run-once
+    direction: send               # send: local to remote; recv: remote to local
+    # enabled: true               # false: not run by the service, only by --run-once
 
-    # The local side of the transfer. It is the source for send and the
-    # destination for recv.
     local:
-      path: /data/out/invoice
+      path: /data/out/invoice     # must exist
 
-    # The remote side.
     remote:
-      protocol: sftp              # ftp | ftps | sftp | smb | local
-      host: invoice-sftp          # for sftp this may be a ~/.ssh/config Host alias
+      protocol: sftp              # sftp, ftp, ftps, smb or local
+      host: invoice-sftp          # for sftp, a Host alias in ~/.ssh/config works too
       path: /upload/invoice
+      # port: 22                  # ftp and ftps 21, implicit ftps 990, smb 445
 
-      # protocol: local names a second directory on this machine rather than a
-      # server. Nothing else about the job changes. The two directories must be
-      # separate: one inside the other would transfer the copies as well.
-      #   protocol: local
-      #   path: /backup/invoice
-      # host, port, user, password and share are rejected there, since none of them
-      # mean anything for a directory on this disk.
-
-      # protocol: ftps is ftp with the login and every file encrypted by TLS, asked
-      # for with AUTH TLS on port 21. The server's certificate must name host and be
-      # signed by a CA this machine trusts. A server that cannot be verified, or will
-      # not speak TLS, is never logged in to. See docs/ftps.md.
-      #   protocol: ftps
-      #   host: ftp.example.com
-      #   implicit_tls: true          # TLS from the first byte, on port 990
-      #   ca_file: /etc/goft/ca.pem   # trust the CAs in this PEM file instead of the system's
-      # implicit_tls and ca_file are rejected with any other protocol.
-
-      # Anything left out below is filled in from the Windows Credential Manager,
-      # then ~/.ssh/config (sftp) or ~/.netrc (ftp, ftps). What is written here
-      # always wins.
-      # port: 22
+      # Credentials. What is left out comes from the Windows Credential Manager,
+      # then from ~/.ssh/config (sftp) or ~/.netrc (ftp, ftps). These two have no
+      # default. See docs/connections.md.
       # user: uploader
-      # private_key: ~/.ssh/id_ed25519            # the only key offered; failing to unlock it is an error
-      # private_key_passphrase: ${GOFT_SSH_PASSPHRASE}   # not needed when ssh-agent holds the key
-      # Keys found without being named here (ssh_config's IdentityFile, or
-      # ~/.ssh/id_ed25519 and id_rsa) are skipped with a warning when they need a
-      # passphrase that is not given and ssh-agent does not hold them, so they
-      # never block password authentication.
-      # password: ${GOFT_SFTP_PASSWORD}
+      # password: ${INVOICE_PASSWORD}
+      # use_credential_manager: true
+      # credential_target: goft:sftp://invoice-sftp
+
+      # sftp. A key named here is the only one offered; without one, goft uses
+      # those of ~/.ssh/config, ~/.ssh and ssh-agent. private_key, its passphrase,
+      # ssh_agent and ssh_config_file have no default. See docs/sftp.md.
+      # private_key: ~/.ssh/id_invoice
+      # private_key_passphrase: ${INVOICE_KEY_PASSPHRASE}
+      # use_ssh_agent: true
+      # ssh_agent: /run/user/1000/ssh-agent.sock
+      # use_ssh_config: true
+      # ssh_config_file: /etc/goft/ssh_config
       # known_hosts: ~/.ssh/known_hosts
       # insecure_skip_host_key_check: false
-      # ssh_config's StrictHostKeyChecking is honoured: "no" turns verification off,
-      # and "accept-new" records the key of a host known_hosts does not list yet
-      # while still refusing a known host whose key has changed.
 
-      # use_ssh_config: true                    # sftp: false stops ~/.ssh/config being read
-      # ssh_config_file: /etc/goft/ssh_config   # sftp: use this file instead of the usual search
-      # sftp also takes keys from ssh-agent, found as ssh finds it: ssh_agent
-      # below, then IdentityAgent in ssh_config, then SSH_AUTH_SOCK, then on Windows
-      # the OpenSSH Authentication Agent service. Naming private_key, or
-      # IdentitiesOnly yes in ssh_config, keeps the agent's other keys back.
-      # use_ssh_agent: true                     # sftp: false stops the agent being asked
-      # ssh_agent: /run/user/1000/ssh-agent.sock  # sftp: ask this agent; on Windows it may be a pipe
-      # use_netrc: true                         # ftp, ftps: false stops the netrc lookup
-      # netrc_file: /etc/goft/netrc             # ftp, ftps: use this file instead of the usual search
-      # ftp and ftps read ~/.netrc, or %USERPROFILE%\.netrc on Windows.
+      # ftp and ftps. netrc_file has no default.
+      # use_netrc: true
+      # netrc_file: /etc/goft/netrc
 
-      # On Windows, `user` and `password` for any protocol can come from a generic
-      # credential registered for goft, which keeps them out of this file without
-      # an environment variable. It is read before ~/.netrc and ~/.ssh/config:
-      #   cmdkey /generic:goft:ftp://invoice-ftp /user:uploader /pass:secret
-      #   cmdkey /generic:goft:sftp://invoice-sftp /user:uploader /pass:secret
-      # private_key_passphrase is not read from the store; it unlocks a file rather
-      # than authenticating to a host.
-      # use_credential_manager: true            # false stops the store being read
-      # credential_target: LegacyEntry          # read this entry instead of goft:<protocol>://<host>
+      # ftps only. ca_file has no default: the system's CAs are trusted.
+      # implicit_tls: false       # true: TLS from the first byte, on port 990
+      # ca_file: /etc/goft/company-ca.pem
 
-      # share: shared                           # smb only; do not repeat it in `path`
-      # domain: WORKGROUP                       # smb only
+      # smb only; share is required there. Neither has a default.
+      # share: shared
+      # domain: EXAMPLE
 
-      # Whether this side treats A.csv and a.csv as one name. Left out, goft
-      # decides: a directory on Windows or macOS and an SMB share do, an sftp or ftp
-      # server is taken not to, since neither protocol can be asked. Set it for a
-      # server that does, such as OpenSSH on Windows, so that two files differing
-      # only in case are not sent onto one name, and an existing file under another
-      # case is recognised.
+      # Whether A.csv and a.csv are one name on this side. goft assumes so for
+      # smb and for a local directory on Windows or macOS. This is the setting
+      # for OpenSSH on Windows, not the default.
       # case_insensitive: true
 
-      # How long opening a connection may take, all of it: for sftp asking
-      # ssh-agent for its keys, then the TCP connection, the handshake, the login
-      # and, for smb, mounting the share. A server that accepts the connection and
-      # then says nothing is given up on after this, and the attempt counts as a
-      # failure like any other.
-      # connect_timeout: 30s
-      #
-      # How long an open connection may go without moving any data while something
-      # is waiting on it. Past that it is dropped and the file tried again over a
-      # new one, as for any other dropped connection. It measures silence, not
-      # duration: a large file that keeps moving is never cut off, however long it
-      # takes. 0 turns it off.
-      # io_timeout: 5m
+      # connect_timeout: 30s      # opening a connection, signing in included
+      # io_timeout: 5m            # silence after which a connection is dropped
+      # bandwidth_limit_mibs: 0   # MiB/s for the whole job; 0 is no limit
 
-      # The most file data this job moves to and from this side each second, in
-      # MiB/s, its workers together rather than each: what is sent and received,
-      # and what is read back to verify or compare a file, so with verify: hash a
-      # file sent counts twice, going and coming back. Listings are not counted.
-      # It is the unit of rate_mibs in the log, and fractions work: 0.5 is 512
-      # KiB/s. 0 or omitted means no limit; anything else must be at least 0.001.
-      # With protocol local it limits the other directory, which helps when that
-      # is a network share mounted there. A stop lets the file under way finish
-      # within the limit, so on a slow one a large file can make a stop take a
-      # while.
-      # bandwidth_limit_mibs: 10
+    # Which files to take. The patterns match the file name, not the path.
+    recursive: true               # default false
+    include: ["*.csv"]            # default ["*"]
+    exclude: ["*.tmp", "*.part", ".*"]
+    # max_file_size_mb: 0         # skip larger files; 0 is no limit
 
-    # --- Which files take part. Applied to the sending side. ---
+    # When to take them: once they have not changed for stable_duration.
+    # stable_duration: 3s
+    # poll_interval: 5s           # the pause between cycles of the service
 
-    recursive: false              # true also descends into subdirectories
-    include: ["*.csv"]            # a file must match one of these
-    exclude: ["*.tmp", "*.part", ".*"]  # ...and none of these; also prunes directories
-    max_file_size_mb: 500         # 0 or omitted means no limit; larger files are skipped
+    workers: 4                    # files at once, each on a connection of its own; default 1
 
-    # How long a file's size and timestamp must stay unchanged before it is
-    # considered finished being written. Under the service, a file is picked up
-    # by the first scan that has seen it unchanged this long, so once it stops
-    # changing it waits for the next scan and then for this, rounded up to whole
-    # poll intervals: 5 to 10 seconds with the values below.
-    stable_duration: 3s
-    poll_interval: 5s             # pause between cycles while running as a service
-    workers: 4                    # files transferred in parallel; also the connection count
+    # How to check the copy: hash (read it back and compare xxHash), length
+    # (compare sizes) or none.
+    # verify: hash
 
-    # --- What happens to each file. ---
+    # When the name is taken: skip, overwrite (unless verify finds the two
+    # identical) or update (when size or modification time differ).
+    # on_exists: skip
 
-    # hash   compare xxHash after reading the file back from the destination
-    # length compare sizes only
-    # none   accept anything that did not error
-    verify: hash
+    # What to do with the source file afterwards: none, delete or move.
+    post_action: move             # default none
+    move_to: /data/done/invoice   # required for move; outside local.path
+    remove_empty_dirs: true       # remove directories the job has emptied; default false
 
-    # skip      leave an existing destination file alone
-    # overwrite replace it, unless `verify` shows the two are already identical
-    # update    replace it when its size or modification time, to the second,
-    #           differs from the source's, and give the copy the source's time,
-    #           as rsync --times does; nothing is read to decide. Needs
-    #           post_action none. See docs/sync.md.
-    on_exists: skip
-
-    # none   leave the source file where it is
-    # delete remove it
-    # move   relocate it under move_to, keeping its relative path (send only)
-    post_action: move
-    move_to: /data/done/invoice   # required for move; must not be inside local.path
-
-    # Remove a subdirectory of the sending side once the transfer has taken the
-    # last file out of it, and its parent too if that leaves it empty. The sending
-    # root itself is never removed, and neither is a directory goft did not empty:
-    # one that was already empty, or that something wrote to in the meantime, is
-    # left alone. Needs post_action delete or move, since with none the source
-    # files stay where they are.
-    remove_empty_dirs: false
-
-    # Delete what the destination holds and the source does not, as rsync
-    # --delete does, once the cycle's transfers are done. The destination is
-    # looked at through include, exclude and recursive, so nothing the job would
-    # not have sent is deleted: not a name the filters leave out, not goft's
-    # temporary files, not the copy of a file still settling or over
-    # max_file_size_mb. A directory is deleted once nothing is left in it. Needs
-    # post_action none, and no other job may write where this one does.
-    delete_extraneous: false
-    # The most files one cycle may delete. When there are more, nothing is
-    # deleted and an error is recorded: a source that only looks empty, an
-    # unmounted disk say, would otherwise empty the destination. 0 is no limit,
-    # which is warned about. Only with delete_extraneous.
-    max_delete: 0
-
-    # --- Retrying a failed file. ---
-
-    # A file that fails is attempted again within the same cycle, but only when the
-    # error could plausibly go differently next time: a dropped connection or a
-    # failed verification is retried, while a missing file, a permission error or a
-    # 5xx reply from the server is not. The connection is rebuilt before each retry,
-    # because retrying over a connection that has just died would fail identically.
-    retry:
-      max_attempts: 3           # counts the first try; 1 disables retrying
-      interval: 2s              # wait before the first retry
-      backoff: 2.0              # multiply the wait each time; 1.0 keeps it constant
-
-    # --- Logging. ---
+    # What to do when a file fails.
+    # retry:
+    #   max_attempts: 3           # the first one included
+    #   interval: 2s              # before the second attempt
+    #   backoff: 2.0              # each further wait is this many times longer
 
     log:
-      path: /var/log/goft/invoice-upload.log   # empty writes to stdout, or stderr when the console is on
-      level: info                 # debug | info | warn | error
-      rotation: daily             # size | daily | monthly
+      path: /var/log/goft/invoice-upload.log
+      rotation: daily             # size, daily or monthly; default size
+      # level: info               # debug, info, warn or error
+      # max_size_mb: 100
+      # max_backups: 7            # 0 keeps them all
+      # max_age_days: 30          # 0 keeps them for good
+      # compress: true
+      # What to record about each file. The default is everything but rate_mibs.
+      # fields: [src, dst, bytes, result, reason, error, hash_src, hash_dst]
 
-      # Which parameters each transferred file is recorded with. Leave the key out
-      # for all of those below but rate_mibs, which joins them at debug level; that
-      # is what most jobs want. Name fields to write exactly those and nothing
-      # else, at debug level as at any other.
-      #
-      #   src          where the file was read from, in full
-      #   dst          where the file was written, in full
-      #   protocol     ftp | ftps | sftp | smb | local
-      #   bytes        bytes transferred
-      #   duration_ms  how long the file took
-      #   verify       the verification method used
-      #   result       success | skipped | failed
-      #   reason       why it was skipped
-      #   error        why it failed
-      #   hash_src     xxHash of what was sent
-      #   hash_dst     xxHash read back from the destination
-      #   attempt      how many tries it took, when more than one
-      #   rate_mibs    transfer rate, on transferred files only; in the default
-      #                set at debug level
-      #
-      # time, level, msg, job, direction, event and cycle_id are always written: a
-      # record missing those cannot be placed. cycle_id is a fresh ULID for each
-      # pass over the sending side, so the records one pass produced can be picked
-      # out of a log a watching process has been appending to for days. It begins
-      # with the time the pass started, so sorting by it sorts the passes.
-      # fields: [src, dst, result, error, hash_src, hash_dst]
-      max_size_mb: 100
-      # Old generations beyond these limits are deleted. Only this job's own files
-      # are ever touched — invoice-2026-08-30.log, and lumberjack's backups of it —
-      # so several jobs can log into one directory, even when one job's name is the
-      # start of another's.
-      max_backups: 7
-      max_age_days: 30
-      compress: true
+  # A job that fetches files, and deletes them from the server once they have
+  # arrived.
+  - name: report-download
+    direction: recv
+    enabled: false
+    local:
+      path: /data/in/report
+    remote:
+      protocol: ftps
+      host: ftp.example.com
+      path: /outgoing
+    poll_interval: 1m
+    post_action: delete
+    log:
+      path: /var/log/goft/report-download.log
 
-    # `level` is the only verbosity control, and the console output follows it too:
-    #
-    #   error  a file that failed; a deletion that failed; more files to delete
-    #            than max_delete allows, the first time; a cycle or a run that
-    #            could not start, such as an unreachable server
-    #   warn   + settings worth a second look (stable_duration 0, host key
-    #            checking relaxed or accept-new, remove_empty_dirs without
-    #            recursive, delete_extraneous without max_delete), an ssh_config that could not be read or a directive in
-    #            it that is ignored, a netrc others can read, an ssh-agent that
-    #            could not be reached, a key skipped because it is locked, a file
-    #            over the size cap the first time it is seen, a retry of a transfer,
-    #            of a post-transfer action or of a deletion, a temporary file or an emptied
-    #            directory that could not be removed, a cycle stopped part way by
-    #            Ctrl+C or SIGTERM
-    #   info   + the settings at startup and a record at shutdown, one record per
-    #            file including the source and destination hashes, each emptied
-    #            directory removed, each file or directory delete_extraneous
-    #            deleted, a summary per cycle
-    #   debug  + the timing of each step, how each connection parameter was
-    #            resolved, what each scan found, a file over the size cap seen
-    #            again, a file on_exists: update found unchanged, more files to
-    #            delete than max_delete allows seen again, transfer rates
-    #
-    # A configuration that cannot be loaded never reaches the log: goft reports it
-    # on stderr and exits with status 2.
+  # A job that keeps a second directory in step with the first, deletions
+  # included. See docs/sync.md.
+  - name: master-mirror
+    direction: send
+    enabled: false
+    local:
+      path: /data/master
+    remote:
+      protocol: local             # another directory, or a share mounted there
+      path: /backup/master
+    recursive: true
+    on_exists: update             # send what is new or changed
+    delete_extraneous: true       # delete what the source no longer has
+    max_delete: 100               # but delete nothing if it would be more than this
+    log:
+      path: /var/log/goft/master-mirror.log

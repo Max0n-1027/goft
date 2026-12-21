@@ -50,8 +50,8 @@ func (s LogFieldSet) Has(field string) bool { return s[field] }
 
 // LogFields resolves log.fields into a set.
 //
-// Record identity — time, level, msg, job, direction and event — is never
-// selectable: a line missing those cannot be interpreted at all.
+// Record identity — time, level, msg, job, direction, event and cycle_id — is
+// never selectable: a line missing those cannot be interpreted at all.
 //
 // When the configuration names no fields the default set applies, and at debug
 // level it also picks up the transfer rate, which is what debug meant before

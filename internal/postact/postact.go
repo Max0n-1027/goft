@@ -17,7 +17,7 @@ import (
 // transferred. name is relative to the sending root.
 //
 // move is only reachable for send, where the sending side is always local;
-// [config.ValidateForDirection] rejects it for recv.
+// [config.Validate] rejects it for recv.
 func Apply(ctx context.Context, action config.PostAction, src fsys.FS, name, moveTo string) error {
 	switch action {
 	case config.PostNone, "":
