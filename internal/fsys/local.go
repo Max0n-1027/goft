@@ -146,6 +146,15 @@ func (l *Local) Remove(_ context.Context, name string) error {
 	})
 }
 
+// SetModTime implements FS. The access time is left as it is.
+func (l *Local) SetModTime(_ context.Context, name string, t time.Time) error {
+	return withLockRetry(func() error { return os.Chtimes(l.HostPath(name), time.Time{}, t) })
+}
+
+// ListsExactTimes implements FS: a directory listing here carries what Stat
+// does.
+func (l *Local) ListsExactTimes() bool { return true }
+
 // MoveFile renames from to to, falling back to copy+remove when the two live on
 // different volumes. The error returned by rename is deliberately not
 // inspected: Linux reports EXDEV while Windows reports ERROR_NOT_SAME_DEVICE,

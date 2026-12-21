@@ -210,11 +210,11 @@
           ]
         },
         "on_exists": {
-          "description": "What to do about a destination file that is already there: skip leaves it alone, overwrite replaces it unless verify shows the two are already identical.",
+          "description": "What to do about a destination file that is already there: skip leaves it alone, overwrite replaces it unless verify shows the two are already identical, update replaces it when its size or modification time differs from the source's and gives every file it sends the source's modification time (needs post_action none).",
           "default": "skip",
           "anyOf": [
             {
-              "enum": ["skip", "overwrite"]
+              "enum": ["skip", "overwrite", "update"]
             },
             {
               "$ref": "#/definitions/env"
@@ -243,6 +243,31 @@
           "anyOf": [
             {
               "type": "boolean"
+            },
+            {
+              "$ref": "#/definitions/env"
+            }
+          ]
+        },
+        "delete_extraneous": {
+          "description": "Deletes from the receiving side, after each cycle's transfers, the files the sending side does not have, then the directories that leaves empty that it does not have either. Only files the filters select are deleted, and only where the scan goes. Needs post_action none.",
+          "default": false,
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/definitions/env"
+            }
+          ]
+        },
+        "max_delete": {
+          "description": "The most files delete_extraneous may delete in one cycle; a cycle that finds more deletes none of them and reports it. 0 means no limit.",
+          "default": 0,
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
             },
             {
               "$ref": "#/definitions/env"

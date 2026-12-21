@@ -21,6 +21,15 @@ refers to a partial file. A failure is reported as a [Result] rather than
 returned, so that one bad file does not end the cycle; failures that could
 plausibly go differently next time are retried over a rebuilt connection, which
 [Retryable] decides.
+
+A job keeping a copy in step adds two things to a cycle. With on_exists:
+update, the files whose copy already has the same size and modification time
+are taken out before the transfers, and a copy that is sent is given the
+source's time before it is renamed into place. With delete_extraneous, the
+receiving side is walked with the job's own filters once the transfers are
+done, and what the sending side does not have is deleted: files first, then
+the directories that leaves empty. max_delete holds every deletion back when
+there would be more than it allows. Each deletion is reported as a [Deletion].
 */
 package engine
 
@@ -48,10 +57,15 @@ const (
 type Reason string
 
 // Skip reasons.
+//
+// ReasonUnchanged is on_exists: update finding the copy the same size and
+// modification time as the source. It is the usual state of every file such a
+// job looks at, so it is recorded at debug level only.
 const (
 	ReasonAlreadyExists Reason = "already_exists"
 	ReasonIdentical     Reason = "identical"
 	ReasonSizeLimit     Reason = "size_limit"
+	ReasonUnchanged     Reason = "unchanged"
 )
 
 // Result describes the handling of a single file.
@@ -122,7 +136,7 @@ func (r Result) Level() slog.Level {
 	switch {
 	case r.Outcome == Failed:
 		return slog.LevelError
-	case r.Reason == ReasonSizeLimit && r.Recurring:
+	case r.Reason == ReasonSizeLimit && r.Recurring, r.Reason == ReasonUnchanged:
 		return slog.LevelDebug
 	case r.Reason == ReasonSizeLimit:
 		return slog.LevelWarn
@@ -147,6 +161,23 @@ type Summary struct {
 	// DirsRemoved counts the directories the cycle emptied and then removed,
 	// which only happens with remove_empty_dirs.
 	DirsRemoved int
+	// Unchanged counts the files on_exists: update found already up to date,
+	// which were therefore never part of the cycle's plan and are not in
+	// Total.
+	Unchanged int
+	// Deleted counts the files delete_extraneous deleted from the receiving
+	// side, or in a dry run would have, and DeletedDirs the directories.
+	// DeleteFailed counts both kinds it could not delete.
+	Deleted      int
+	DeletedDirs  int
+	DeleteFailed int
+	// DeleteRefused counts the files delete_extraneous found and left alone,
+	// because there were more than DeleteLimit, the job's max_delete.
+	// RefusalRecurring marks the same refusal an earlier cycle already
+	// reported, which is not news.
+	DeleteRefused    int
+	DeleteLimit      int
+	RefusalRecurring bool
 	// Interrupted marks a cycle that was asked to stop part way. The files
 	// under way were finished; NotStarted counts the ones never begun.
 	Interrupted bool
@@ -232,6 +263,33 @@ type Plan struct {
 	// Files are the transfer candidates, and Bytes their combined size.
 	Files []scan.File
 	Bytes int64
+	// Deletes are the files on the receiving side that delete_extraneous
+	// will delete once the transfers are done, and DeleteDirs the directories
+	// that leaves empty. DeleteRefused marks a plan with more of them than
+	// max_delete allows, so that none will be.
+	Deletes       []scan.File
+	DeleteDirs    []string
+	DeleteRefused bool
 	// DryRun marks a plan that will not be acted on.
 	DryRun bool
+}
+
+// Deletion is what became of one file or directory that delete_extraneous
+// deleted from the receiving side, or tried to.
+type Deletion struct {
+	// Path is relative to the receiving root, and Dir marks a directory.
+	Path string
+	Dir  bool
+	// Size is the size of a file, which is gone once Err is nil.
+	Size int64
+	// Err explains a failure.
+	Err error
+}
+
+// Level is the severity this deletion is reported at.
+func (d Deletion) Level() slog.Level {
+	if d.Err != nil {
+		return slog.LevelError
+	}
+	return slog.LevelInfo
 }

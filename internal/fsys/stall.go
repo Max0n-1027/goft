@@ -182,6 +182,14 @@ func (g *stallGuard) Remove(ctx context.Context, name string) error {
 	return g.end(g.FS.Remove(ctx, name))
 }
 
+// SetModTime implements FS.
+func (g *stallGuard) SetModTime(ctx context.Context, name string, t time.Time) error {
+	if err := g.begin(); err != nil {
+		return err
+	}
+	return g.end(g.FS.SetModTime(ctx, name, t))
+}
+
 // Close implements FS.
 func (g *stallGuard) Close() error {
 	g.mu.Lock()

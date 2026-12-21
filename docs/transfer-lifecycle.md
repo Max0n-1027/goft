@@ -51,6 +51,12 @@ What happens next depends on `on_exists`:
   Sizes are compared before hashes, so a file that differs in length is settled
   without either side being read in full. With `verify: none` there is nothing
   to compare with, so the file is always sent.
+- **`update`** — the file is sent only when its size or modification time, to
+  the second, differs from the copy's. Nothing is read to decide: the sizes and
+  times come from the listings, or where a listing gives only the minute — FTP
+  without `MLSD` — from `MDTM`. Most of these are decided before the
+  transfers start, and a file found unchanged is recorded at debug level with
+  `"reason":"unchanged"`. See [Keeping a copy in step](sync.md).
 
 ## 3. Written under a temporary name
 
@@ -118,6 +124,11 @@ the source changed while it was being transferred: 1048576 bytes when it settled
 
 It is not retried at once, since the writer would most likely still be at it.
 The next cycle's settling decides when the file is ready.
+
+With `on_exists: update`, the verified temporary file is then given the
+source's modification time, so that the next cycle finds the copy unchanged.
+A destination that refuses fails the file, and the temporary file is removed:
+a copy without the source's time would be sent again on every cycle.
 
 ## 5. Renamed into place
 
@@ -271,5 +282,7 @@ transfer can be attributed to the part that is actually slow:
 ## See also
 
 - [What gets transferred](file-selection.md)
+- [Keeping a copy in step](sync.md) — `on_exists: update` and deleting what the
+  source no longer has
 - [A log, line by line](log-example.md)
 - [What a run looks like on screen](console-output.md)

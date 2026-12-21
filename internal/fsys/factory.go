@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Max0n-1027/goft/internal/config"
@@ -159,6 +160,14 @@ func Resolve(r config.Remote) (*Resolved, error) {
 		res.record("bandwidth_limit_mibs", strconv.FormatFloat(r.BandwidthLimitMiBs, 'g', -1, 64), SourceYAML)
 	}
 	return res, nil
+}
+
+// location is a server's address and the path below it as a description
+// shows them, host:port/path. A relative path, which the server resolves from
+// the directory a login starts in, would otherwise run into the port:
+// ftp://host:21upload.
+func location(scheme, addr, p string) string {
+	return scheme + "://" + addr + "/" + strings.TrimPrefix(p, "/")
 }
 
 // connectErr says plainly that a connection ran out of time, rather than

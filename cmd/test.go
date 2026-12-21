@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -47,6 +48,7 @@ var (
 	checkRecv    = i18n.N("recv (list)")
 	checkSend    = i18n.N("send (write)")
 	checkDelete  = i18n.N("recv (delete)")
+	checkTimes   = i18n.N("send (times)")
 
 	statusOK     = i18n.N("OK")
 	statusNG     = i18n.N("NG")
@@ -149,7 +151,7 @@ func testJob(ctx context.Context, j *config.Job, report reportFunc) bool {
 	report(opened, remote.Describe(), status(statusOK, ""))
 
 	if j.Direction == config.DirSend {
-		return checkSendDir(ctx, j.Remote, remote, report) && ok
+		return checkSendDir(ctx, j.Remote, remote, j.OnExists == config.OnExistsUpdate, report) && ok
 	}
 	listed := checkList(ctx, remote, report)
 	if listed && takesAway {
@@ -160,16 +162,24 @@ func testJob(ctx context.Context, j *config.Job, report reportFunc) bool {
 	return listed && ok
 }
 
-// checkSendDir reports whether a send job could write to the remote.
+// checkSendDir reports whether a send job could write to the remote, and with
+// times whether it could also give the files it writes a modification time.
 //
 // A destination that does not exist yet is the normal state before the first
 // transfer, so this is not treated as a failure: the parent directory is
 // probed instead, which is where the destination will be created.
-func checkSendDir(ctx context.Context, cfg config.Remote, remote fsys.FS, report reportFunc) bool {
+func checkSendDir(ctx context.Context, cfg config.Remote, remote fsys.FS, times bool, report reportFunc) bool {
+	probe := func(target fsys.FS, detail string) bool {
+		ok := probeWrite(ctx, target, checkSend, detail, report)
+		if ok && times {
+			ok = probeModTime(ctx, target, report)
+		}
+		return ok
+	}
 	_, err := remote.List(ctx, "")
 	switch {
 	case err == nil:
-		return probeWrite(ctx, remote, checkSend, tr.Text(i18n.N("writable")), report)
+		return probe(remote, tr.Text(i18n.N("writable")))
 	case !errors.Is(err, fs.ErrNotExist):
 		report(checkSend, tr.Error(err), status(statusNG, ""))
 		return false
@@ -189,7 +199,52 @@ func checkSendDir(ctx context.Context, cfg config.Remote, remote fsys.FS, report
 	}
 	defer pfs.Close()
 
-	return probeWrite(ctx, pfs, checkSend, tr.Sprintf("%s is writable; %s will be created on first transfer", parent.Path, cfg.Path), report)
+	return probe(pfs, tr.Sprintf("%s is writable; %s will be created on first transfer", parent.Path, cfg.Path))
+}
+
+// probeTime is the modification time probeModTime gives its file: in the
+// past, and with every field of it different, so that a server that keeps
+// times in its own zone or rounds them to the minute is found out.
+var probeTime = time.Date(2001, time.February, 3, 4, 5, 6, 0, time.UTC)
+
+// probeModTime writes an empty file, gives it a modification time and reads
+// the time back, which is what on_exists: update does with every file it
+// sends. A server that cannot set a time, or gives back another, fails here
+// rather than at the first transfer, or by sending every file again on every
+// cycle because no copy ever looks up to date.
+//
+// The file carries goft's temporary suffix, so that one left behind is never
+// taken for a file to transfer or to delete.
+func probeModTime(ctx context.Context, target fsys.FS, report reportFunc) bool {
+	probe := fmt.Sprintf(".goft-test-%d%s", os.Getpid(), fsys.TempSuffix)
+	if _, err := target.Write(ctx, probe, strings.NewReader("")); err != nil {
+		report(checkTimes, tr.Error(err), status(statusNG, ""))
+		return false
+	}
+	ok := func() bool {
+		if err := target.SetModTime(ctx, probe, probeTime); err != nil {
+			report(checkTimes, tr.Error(err), status(statusNG, ""))
+			return false
+		}
+		info, err := target.Stat(ctx, probe)
+		if err != nil {
+			report(checkTimes, tr.Error(err), status(statusNG, ""))
+			return false
+		}
+		if info.ModTime.Unix() != probeTime.Unix() {
+			report(checkTimes, tr.Sprintf("set %s, read back %s", probeTime.Format(time.RFC3339), info.ModTime.UTC().Format(time.RFC3339)), status(statusNG, ""))
+			return false
+		}
+		return true
+	}()
+	if err := target.Remove(ctx, probe); err != nil {
+		report(checkTimes, tr.Sprintf("probe file left behind: %s", probe), status(statusOK, ""))
+		return ok
+	}
+	if ok {
+		report(checkTimes, tr.Text(i18n.N("modification times are kept")), status(statusOK, ""))
+	}
+	return ok
 }
 
 // checkLocalDir reports on the local directory, which a send job reads from and a

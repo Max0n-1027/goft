@@ -333,3 +333,129 @@ func TestAWatchingRunShowsAnInterruptedCycle(t *testing.T) {
 		t.Errorf("output = %q, want the interrupted cycle shown", buf.String())
 	}
 }
+
+func TestDeletionsAreShownAsTheyHappen(t *testing.T) {
+	var buf bytes.Buffer
+	c := newTestConsole(&buf, slog.LevelInfo, config.DirSend)
+	c.Plan(engine.Plan{Deletes: []scan.File{{Path: "old.csv", Size: 2048}}, DeleteDirs: []string{"gone"}})
+	c.Deleted(engine.Deletion{Path: "old.csv", Size: 2048})
+	c.Deleted(engine.Deletion{Path: "gone", Dir: true, Err: errString("directory not empty")})
+	c.Summary(engine.Summary{Deleted: 1, DeleteFailed: 1, Unchanged: 7})
+
+	out := buf.String()
+	for _, want := range []string{
+		"(0 files, 0 B)",
+		"[-]   old.csv",
+		"2.0 KiB  deleted\n",
+		"[-]   gone/",
+		"failed    directory not empty",
+		"1 files and 0 directories deleted, 1 could not be",
+		"7 files unchanged",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output does not contain %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestADeletionAtTooQuietALevelIsNotShown(t *testing.T) {
+	var buf bytes.Buffer
+	newTestConsole(&buf, slog.LevelWarn, config.DirSend).Deleted(engine.Deletion{Path: "old.csv"})
+	if buf.Len() != 0 {
+		t.Errorf("output = %q, want a deletion that went well left to info", buf.String())
+	}
+}
+
+func TestADryRunListsWhatWouldBeDeleted(t *testing.T) {
+	var buf bytes.Buffer
+	c := newTestConsole(&buf, slog.LevelInfo, config.DirSend)
+	c.Plan(engine.Plan{DryRun: true,
+		Files:      []scan.File{{Path: "new.csv", Size: 1}},
+		Deletes:    []scan.File{{Path: "gone/old.csv", Size: 3}},
+		DeleteDirs: []string{"gone"}})
+	c.Summary(engine.Summary{PlannedOnly: true, Total: 1, Bytes: 1, Unchanged: 4, Deleted: 1, DeletedDirs: 1})
+
+	out := buf.String()
+	for _, want := range []string{"gone/old.csv", "3 B  delete", "gone/", "1 files and 1 directories would be deleted", "4 files unchanged"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output does not contain %q:\n%s", want, out)
+		}
+	}
+
+	buf.Reset()
+	c.Summary(engine.Summary{PlannedOnly: true, DeleteRefused: 9, DeleteLimit: 5})
+	if want := "9 files to delete, more than max_delete 5 allows: none would be deleted"; !strings.Contains(buf.String(), want) {
+		t.Errorf("output = %q, want %q", buf.String(), want)
+	}
+}
+
+func TestAWatchingRunShowsDeletionsAndANewRefusal(t *testing.T) {
+	watch := func() (*bytes.Buffer, *Console) {
+		var buf bytes.Buffer
+		return &buf, New(Options{Writer: &buf, Level: slog.LevelInfo, Job: "j",
+			Direction: config.DirSend, Buffered: true})
+	}
+
+	buf, c := watch()
+	c.Plan(engine.Plan{Deletes: []scan.File{{Path: "old.csv"}}})
+	c.Deleted(engine.Deletion{Path: "old.csv"})
+	c.Summary(engine.Summary{Deleted: 1})
+	if !strings.Contains(buf.String(), "old.csv") {
+		t.Errorf("output = %q, want a cycle that deleted something shown", buf.String())
+	}
+
+	buf, c = watch()
+	c.Plan(engine.Plan{Deletes: []scan.File{{Path: "a"}, {Path: "b"}}, DeleteRefused: true})
+	c.Summary(engine.Summary{DeleteRefused: 2, DeleteLimit: 1})
+	if want := "2 files to delete, more than max_delete 1 allows: none was deleted"; !strings.Contains(buf.String(), want) {
+		t.Errorf("output = %q, want %q", buf.String(), want)
+	}
+
+	buf, c = watch()
+	c.Plan(engine.Plan{Deletes: []scan.File{{Path: "a"}, {Path: "b"}}, DeleteRefused: true})
+	c.Summary(engine.Summary{DeleteRefused: 2, DeleteLimit: 1, RefusalRecurring: true, Unchanged: 3})
+	if buf.Len() != 0 {
+		t.Errorf("output = %q, want a refusal that stands, and files unchanged, left quiet", buf.String())
+	}
+}
+
+func TestDeletionLinesLineUpWithTheTransfers(t *testing.T) {
+	var buf bytes.Buffer
+	c := newTestConsole(&buf, slog.LevelInfo, config.DirSend)
+	files := make([]scan.File, 12)
+	c.Plan(engine.Plan{Files: files})
+	c.Result(engine.Result{Index: 3, Total: 12, Path: "a.csv", Bytes: 10, Outcome: engine.Success})
+	c.Deleted(engine.Deletion{Path: "b.csv", Size: 10})
+
+	lines := strings.Split(strings.TrimSuffix(buf.String(), "\n"), "\n")
+	sent, deleted := lines[1], lines[2]
+	if strings.Index(sent, "a.csv") != strings.Index(deleted, "b.csv") ||
+		strings.Index(sent, "10 B") != strings.Index(deleted, "10 B") {
+		t.Errorf("columns differ:\n%s\n%s", sent, deleted)
+	}
+	if strings.HasSuffix(deleted, " ") {
+		t.Errorf("line %q ends in a space", deleted)
+	}
+}
+
+func TestAOneShotRunWithEverythingUpToDateSaysWhichJob(t *testing.T) {
+	var buf bytes.Buffer
+	c := newTestConsole(&buf, slog.LevelInfo, config.DirSend)
+	c.Plan(engine.Plan{})
+	c.Summary(engine.Summary{Unchanged: 3})
+	want := "goft invoice  /data/out -> sftp://host/upload  (0 files, 0 B)\n3 files unchanged\n"
+	if buf.String() != want {
+		t.Errorf("output = %q, want %q", buf.String(), want)
+	}
+}
+
+func TestADeletionIsColouredOnATerminal(t *testing.T) {
+	var buf bytes.Buffer
+	c := New(Options{Writer: &buf, Level: slog.LevelInfo, Color: true, Job: "j", Direction: config.DirSend})
+	c.Deleted(engine.Deletion{Path: "a.csv"})
+	c.Deleted(engine.Deletion{Path: "b.csv", Err: errString("refused")})
+	out := buf.String()
+	if !strings.Contains(out, ansiYellow+"deleted"+ansiReset) || !strings.Contains(out, ansiRed+"failed  "+ansiReset) {
+		t.Errorf("output = %q, want deleted in yellow and failed in red", out)
+	}
+}

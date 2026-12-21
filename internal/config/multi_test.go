@@ -438,3 +438,23 @@ func TestAJobFileInTheOldShapeSaysHowToConvertIt(t *testing.T) {
 		t.Errorf("Load() = %v, want the old shape recognised in a job file", err)
 	}
 }
+
+func TestValidateRefusesAJobDeletingWhereAnotherWrites(t *testing.T) {
+	a, b := validJob(t.TempDir()), validJob(t.TempDir())
+	a.Name, b.Name = "a", "b"
+	b.Remote.Path = "/upload/sub"
+
+	// Two writers into one tree are fine while neither deletes.
+	if err := Validate(configOf(a, b)); err != nil {
+		t.Fatalf("Validate() = %v, want two writers accepted", err)
+	}
+	a.DeleteExtraneous = true
+	err := Validate(configOf(a, b))
+	if err == nil || !strings.Contains(err.Error(), `jobs "a" and "b" both write to sftp://example:22/upload`) {
+		t.Errorf("Validate() = %v, want the deleting job refused", err)
+	}
+	b.Enabled = false
+	if err := Validate(configOf(a, b)); err != nil {
+		t.Errorf("Validate() = %v, want a disabled job left out of the check", err)
+	}
+}

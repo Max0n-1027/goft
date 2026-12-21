@@ -41,6 +41,7 @@ const (
 	EventScan       = "scan"
 	EventTransfer   = "transfer"
 	EventPostAction = "postaction"
+	EventDelete     = "delete"
 	EventConnect    = "connect"
 	EventLifecycle  = "lifecycle"
 	EventSummary    = "summary"

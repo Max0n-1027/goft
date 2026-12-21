@@ -267,3 +267,16 @@ func TestResolveLocalReportsThePathAndNothingElse(t *testing.T) {
 		t.Errorf("resolved = %+v, want no connection parameters", res)
 	}
 }
+
+func TestALocationAlwaysHasASlashBeforeItsPath(t *testing.T) {
+	for _, tc := range []struct{ path, want string }{
+		{"/upload/invoice", "ftp://host:21/upload/invoice"},
+		{"upload/invoice", "ftp://host:21/upload/invoice"},
+		{"", "ftp://host:21/"},
+		{"/", "ftp://host:21/"},
+	} {
+		if got := location("ftp", "host:21", tc.path); got != tc.want {
+			t.Errorf("location(%q) = %q, want %q", tc.path, got, tc.want)
+		}
+	}
+}

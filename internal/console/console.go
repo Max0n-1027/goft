@@ -37,6 +37,11 @@ type Console struct {
 	buffered bool
 	pending  []string
 	notable  bool
+
+	// headed is whether this cycle's header has been printed, and total how
+	// many files it named, which sets the width of each line's counter.
+	headed bool
+	total  int
 }
 
 // Options configures a console.
@@ -98,22 +103,39 @@ func (c *Console) Plan(p engine.Plan) {
 	defer c.mu.Unlock()
 
 	c.pending, c.notable = nil, false
+	c.headed, c.total = false, len(p.Files)
 
 	// A polling cycle that found nothing stays silent.
-	if len(p.Files) == 0 && !p.DryRun {
+	if len(p.Files) == 0 && len(p.Deletes) == 0 && len(p.DeleteDirs) == 0 && !p.DryRun {
 		return
 	}
 
-	route := fmt.Sprintf("%s %s %s", c.local, c.direction.Arrow(), c.remote)
 	if p.DryRun {
-		c.notable = true
-		c.emit(c.p.Sprintf("goft %s  %s  (dry-run)", c.job, route))
+		c.notable, c.headed = true, true
+		c.emit(c.p.Sprintf("goft %s  %s  (dry-run)", c.job, c.route()))
 		for _, f := range p.Files {
 			c.emit(fmt.Sprintf("  %s %10s", padRight(f.Path, 40), humanBytes(f.Size)))
 		}
+		del := c.p.Text(i18n.N("delete"))
+		for _, f := range p.Deletes {
+			c.emit(fmt.Sprintf("  %s %10s  %s", padRight(f.Path, 40), humanBytes(f.Size), del))
+		}
+		for _, d := range p.DeleteDirs {
+			c.emit(fmt.Sprintf("  %s %10s  %s", padRight(d+"/", 40), "", del))
+		}
 		return
 	}
-	c.emit(c.p.Sprintf("goft %s  %s  (%d files, %s)", c.job, route, len(p.Files), humanBytes(p.Bytes)))
+	c.header(len(p.Files), p.Bytes)
+}
+
+// header prints the line a cycle's report opens with.
+func (c *Console) header(files int, bytes int64) {
+	c.headed = true
+	c.emit(c.p.Sprintf("goft %s  %s  (%d files, %s)", c.job, c.route(), files, humanBytes(bytes)))
+}
+
+func (c *Console) route() string {
+	return fmt.Sprintf("%s %s %s", c.local, c.direction.Arrow(), c.remote)
 }
 
 // Result prints one file's outcome, if the current level admits it.
@@ -155,6 +177,34 @@ func (c *Console) Result(r engine.Result) {
 	if r.Outcome != engine.Skipped || r.Level() >= slog.LevelWarn {
 		c.notable = true
 	}
+	c.emit(line)
+}
+
+// Deleted prints what became of a file or directory delete_extraneous
+// deleted, or failed to.
+func (c *Console) Deleted(d engine.Deletion) {
+	if d.Level() < c.level {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	name, size := d.Path, humanBytes(d.Size)
+	if d.Dir {
+		name, size = name+"/", ""
+	}
+	// The marker takes the width of the transfers' counters, [1/2] or
+	// [ 1/10], so that names and sizes line up with theirs.
+	digits := len(fmt.Sprint(c.total))
+	marker := padRight("[-]", 2*digits+3)
+	line := fmt.Sprintf("%s %s %10s  ", marker, padRight(name, 40), size)
+	if d.Err != nil {
+		line += c.label(i18n.N("failed"), ansiRed) + "  " + c.p.Error(d.Err)
+	} else {
+		line += c.paintWord(c.p.Text(i18n.N("deleted")), ansiYellow)
+	}
+	// Deleting is something moving, as much as sending is.
+	c.notable = true
 	c.emit(line)
 }
 
@@ -202,12 +252,45 @@ func (c *Console) Summary(s engine.Summary) {
 		c.emit(c.p.Sprintf("%d files: %d transferred (%s), %d skipped, %d failed  in %.1fs",
 			s.Total, s.Succeeded, humanBytes(s.Bytes), s.Skipped, s.Failed, s.Elapsed.Seconds()))
 	}
+	c.mirrorSummary(s)
 
 	if c.buffered {
 		if c.notable {
 			c.flush()
 		}
 		c.pending, c.notable = nil, false
+	}
+}
+
+// mirrorSummary adds what a job keeping a copy in step found to the summary:
+// the files already up to date, and what was deleted or refused.
+//
+// A cycle that found every file up to date and nothing to delete has printed
+// no header, so one is printed first: a count on its own would not say which
+// job it was about.
+func (c *Console) mirrorSummary(s engine.Summary) {
+	if !c.headed && s.Unchanged+s.DeleteRefused > 0 {
+		c.header(0, 0)
+	}
+	switch {
+	case s.PlannedOnly && s.DeleteRefused > 0:
+		c.emit(c.p.Sprintf("%d files to delete, more than max_delete %d allows: none would be deleted",
+			s.DeleteRefused, s.DeleteLimit))
+	case s.PlannedOnly && s.Deleted+s.DeletedDirs > 0:
+		c.emit(c.p.Sprintf("%d files and %d directories would be deleted", s.Deleted, s.DeletedDirs))
+	case s.DeleteRefused > 0:
+		// Worth seeing the first time; while it stands it is not news.
+		if !s.RefusalRecurring {
+			c.notable = true
+		}
+		c.emit(c.p.Sprintf("%d files to delete, more than max_delete %d allows: none was deleted",
+			s.DeleteRefused, s.DeleteLimit))
+	}
+	if !s.PlannedOnly && s.Deleted+s.DeletedDirs+s.DeleteFailed > 0 {
+		c.emit(c.p.Sprintf("%d files and %d directories deleted, %d could not be", s.Deleted, s.DeletedDirs, s.DeleteFailed))
+	}
+	if s.Unchanged > 0 {
+		c.emit(c.p.Sprintf("%d files unchanged", s.Unchanged))
 	}
 }
 
@@ -227,13 +310,22 @@ func (c *Console) paint(r engine.Result) string {
 	case engine.Failed:
 		label, color = i18n.N("failed"), ansiRed
 	}
+	return c.label(label, color)
+}
+
+// label renders a status word in its colour.
+func (c *Console) label(label, color string) string {
 	// Pad before colouring: escape sequences would otherwise be counted as
 	// characters and throw the column alignment off.
-	padded := padRight(c.p.Text(label), 8)
+	return c.paintWord(padRight(c.p.Text(label), 8), color)
+}
+
+// paintWord colours a word, when the console is in colour.
+func (c *Console) paintWord(word, color string) string {
 	if !c.color {
-		return padded
+		return word
 	}
-	return color + padded + ansiReset
+	return color + word + ansiReset
 }
 
 // reasons are the words a skip is explained with. In English they are the
@@ -243,6 +335,7 @@ var reasons = map[engine.Reason]string{
 	engine.ReasonAlreadyExists: i18n.N("already_exists"),
 	engine.ReasonIdentical:     i18n.N("identical"),
 	engine.ReasonSizeLimit:     i18n.N("size_limit"),
+	engine.ReasonUnchanged:     i18n.N("unchanged"),
 }
 
 func (c *Console) reason(r engine.Reason) string {

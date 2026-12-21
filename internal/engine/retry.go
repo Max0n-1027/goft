@@ -31,6 +31,8 @@ var ErrSourceChanged = i18n.Errorf("the source changed while it was being transf
 //   - the destination already holds a file the action refuses to replace,
 //   - the receiving file system cannot hold a file under that name, or would
 //     hold two of this cycle's files under one,
+//   - the receiving side cannot do what was asked of it at all, such as give
+//     a file a modification time,
 //   - the server gave a 5xx reply, which FTP defines as a permanent negative,
 //   - the source changed while it was being sent, which settling on a later
 //     cycle deals with rather than an immediate retry.
@@ -51,6 +53,8 @@ func Retryable(err error) bool {
 	case errors.Is(err, fs.ErrExist):
 		return false
 	case errors.Is(err, fs.ErrInvalid):
+		return false
+	case errors.Is(err, errors.ErrUnsupported):
 		return false
 	case errors.Is(err, ErrSourceChanged):
 		// Trying again at once would find the writer still at work. The next

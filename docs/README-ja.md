@@ -9,6 +9,7 @@
 - [画面に出る内容](console-output-ja.md) — `goft test`・`--dry-run`・転送、表示する言語、そして2つの出力の分け方
 - [ssh-agent で認証する](ssh-agent-ja.md) — エージェントの探し方、出す鍵とその順番、サービスとして動かすジョブ
 - [FTPS で転送する](ftps-ja.md) — 明示的 TLS と暗黙的 TLS、サーバー証明書の検証、`ca_file`、セッションの再利用を求めるサーバー
+- [コピーを同期させ続ける](sync-ja.md) — `on_exists: update`・`delete_extraneous`・`max_delete`。変わったものだけを送り、送り側にないものを削除する。削除しないもの
 
 これらのページの例は、[cmd/logsample_test.go](https://github.com/Max0n-1027/goft/blob/main/cmd/logsample_test.go) のテストが実際に実行した結果を採取したものです。
 テストは本物の sftp サーバーを起動して相手にします。書き換えているのはパス・ホスト名・ポート・ユーザー名と `cycle_id` だけです。`cycle_id` は採取した時点ではまだ UUID だったため、その周期が始まった時刻の ULID に置き換えています。

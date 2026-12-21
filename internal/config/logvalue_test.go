@@ -179,3 +179,20 @@ func TestConfigRecordShowsTheBandwidthLimit(t *testing.T) {
 		t.Errorf("bandwidth_limit_mibs = %v, want 0.5 recorded for a local copy too", remote["bandwidth_limit_mibs"])
 	}
 }
+
+func TestConfigRecordShowsWhatKeepsACopyInStep(t *testing.T) {
+	cfg := validJob(t.TempDir())
+	group := record(t, cfg)
+	if group["delete_extraneous"] != false || group["remove_empty_dirs"] != false {
+		t.Errorf("record = %v, want both switches recorded off", group)
+	}
+	if _, ok := group["max_delete"]; ok {
+		t.Errorf("max_delete = %v, want it left out while nothing is deleted", group["max_delete"])
+	}
+
+	cfg.OnExists, cfg.DeleteExtraneous, cfg.MaxDelete = OnExistsUpdate, true, 50
+	group = record(t, cfg)
+	if group["on_exists"] != "update" || group["delete_extraneous"] != true || group["max_delete"] != float64(50) {
+		t.Errorf("record = %v, want update, delete_extraneous and its limit", group)
+	}
+}

@@ -228,6 +228,16 @@ func (s *smbFS) Remove(_ context.Context, name string) error {
 	return s.share.Remove(s.abs(name))
 }
 
+// SetModTime implements FS. The access time is set with the modification
+// time, since the request carries both.
+func (s *smbFS) SetModTime(_ context.Context, name string, t time.Time) error {
+	return s.share.Chtimes(s.abs(name), t, t)
+}
+
+// ListsExactTimes implements FS: a listing carries the same attributes as a
+// stat.
+func (s *smbFS) ListsExactTimes() bool { return true }
+
 // abort drops the connection under whatever is waiting on it.
 func (s *smbFS) abort() { _ = s.conn.Close() }
 

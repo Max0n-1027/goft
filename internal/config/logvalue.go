@@ -33,6 +33,12 @@ func (c *Job) LogValue() slog.Value {
 	if c.MoveTo != "" {
 		attrs = append(attrs, slog.String("move_to", absPath(c.MoveTo)))
 	}
+	attrs = append(attrs,
+		slog.Bool("remove_empty_dirs", c.RemoveEmptyDirs),
+		slog.Bool("delete_extraneous", c.DeleteExtraneous))
+	if c.DeleteExtraneous {
+		attrs = append(attrs, slog.Int("max_delete", c.MaxDelete))
+	}
 	attrs = append(attrs, slog.Any("retry", c.Retry), slog.Any("log", c.Log))
 	return slog.GroupValue(attrs...)
 }

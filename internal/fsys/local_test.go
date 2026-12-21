@@ -145,3 +145,11 @@ func TestSegments(t *testing.T) {
 		}
 	}
 }
+
+// TestLocalConformance holds a directory on this machine to what the engine
+// expects of every protocol, since protocol local and every recv job's
+// destination are one.
+func TestLocalConformance(t *testing.T) {
+	root := t.TempDir()
+	runFSConformance(t, func(t *testing.T) FS { return NewLocal(root) })
+}
