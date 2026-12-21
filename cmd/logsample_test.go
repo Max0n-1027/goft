@@ -28,7 +28,7 @@ import (
 // sampleLanguage puts the console samples into the language GOFT_SAMPLE_LANG
 // names, so that the Japanese pages quote what goft says in Japanese:
 //
-//	GOFT_LOG_SAMPLE=/tmp/sample/ja GOFT_SAMPLE_LANG=ja go test ./cmd -run 'TestGenerate(Console|Local|Agent)Sample'
+//	GOFT_LOG_SAMPLE=/tmp/sample/ja GOFT_SAMPLE_LANG=ja go test ./cmd -run TestGenerate
 //
 // Without it the samples are in English. The logs are in English either way.
 func sampleLanguage(t *testing.T) {
@@ -37,7 +37,7 @@ func sampleLanguage(t *testing.T) {
 	}
 }
 
-// TestGenerateLogSample writes the log files quoted in docs/log-example.md, so
+// TestGenerateLogSample writes the log files quoted in docs/logging.md, so
 // that the documented output is a real run rather than something typed out by
 // hand. It is skipped unless GOFT_LOG_SAMPLE names the directory to write into:
 //
@@ -205,8 +205,8 @@ func deadPort(t *testing.T) int {
 }
 
 // TestGenerateConsoleSample writes the console output quoted in
-// docs/console-output.md, and the mid-transfer listing quoted in
-// docs/transfer-lifecycle.md. Like the log sample it is skipped unless
+// docs/commands.md and README.md, and the mid-transfer listing quoted in
+// docs/transfer.md. Like the log sample it is skipped unless
 // GOFT_LOG_SAMPLE names an output directory.
 func TestGenerateConsoleSample(t *testing.T) {
 	out := os.Getenv("GOFT_LOG_SAMPLE")
@@ -439,7 +439,7 @@ func containsTemp(names []string) bool {
 	return false
 }
 
-// TestGenerateLocalSample writes the output quoted in docs/local-copy.md: a
+// TestGenerateLocalSample writes the output quoted in docs/connections.md: a
 // copy between two directories on this machine, which needs no server at all.
 func TestGenerateLocalSample(t *testing.T) {
 	out := os.Getenv("GOFT_LOG_SAMPLE")
@@ -538,7 +538,7 @@ log:
 }
 
 // TestGeneratePruningSample writes the records quoted in the empty-directory
-// section of docs/transfer-lifecycle.md.
+// section of docs/transfer.md.
 func TestGeneratePruningSample(t *testing.T) {
 	out := os.Getenv("GOFT_LOG_SAMPLE")
 	if out == "" {
@@ -602,7 +602,7 @@ log:
 }
 
 // TestGenerateAgentSample writes the `goft test` output quoted in
-// docs/ssh-agent.md: a job that signs in with nothing but a key in the agent, a
+// docs/sftp.md: a job that signs in with nothing but a key in the agent, a
 // job that names its key and lets the agent unlock it, and an agent that is
 // not there. Like the others it is skipped unless GOFT_LOG_SAMPLE names an
 // output directory.
@@ -700,8 +700,8 @@ remote:
 	run("agent-unreachable.txt", "  password: secret\n")
 }
 
-// schemaSample is the configuration docs/schema.md shows goft refusing. The
-// page quotes it as it is here, so the line numbers in the output match.
+// schemaSample is the configuration docs/configuration.md shows goft refusing.
+// The page quotes it as it is here, so the line numbers in the output match.
 const schemaSample = `# goft.yaml, with five mistakes
 jobs:
   - name: invoice-upload
@@ -722,7 +722,7 @@ jobs:
 `
 
 // TestGenerateSchemaSample writes what goft says about schemaSample, quoted in
-// docs/schema.md.
+// docs/configuration.md.
 func TestGenerateSchemaSample(t *testing.T) {
 	out := os.Getenv("GOFT_LOG_SAMPLE")
 	if out == "" {

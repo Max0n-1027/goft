@@ -33,7 +33,7 @@ directories that must exist, and the jobs against each other.
 Credentials are deliberately not checked here, because the Windows Credential
 Manager, ~/.netrc or ~/.ssh/config may still supply them.
 
-goft.example.yaml documents every setting in full.
+docs/configuration.md documents every setting, and goft.example.yaml shows them in use.
 */
 package config
 

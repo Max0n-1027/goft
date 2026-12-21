@@ -45,7 +45,8 @@ func (f *Filter) matchAny(patterns []string, name string, emptyMatches bool) boo
 		return emptyMatches
 	}
 	for _, p := range patterns {
-		// An invalid pattern simply never matches; validation reports it.
+		// A malformed pattern never matches. Nothing reports it: the
+		// configuration is not checked for it.
 		if ok, err := path.Match(p, name); err == nil && ok {
 			return true
 		}
