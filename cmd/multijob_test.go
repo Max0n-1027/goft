@@ -14,6 +14,7 @@ import (
 
 	"github.com/Max0n-1027/goft/internal/config"
 	"github.com/Max0n-1027/goft/internal/lock"
+	"github.com/Max0n-1027/goft/internal/logging"
 )
 
 // fleet is a configuration of three jobs copying between directories on this
@@ -413,6 +414,88 @@ func TestTheServiceStartsNoJobUnlessEveryJobCanStart(t *testing.T) {
 		t.Fatalf("alpha is still locked: %v", err)
 	}
 	_ = l.Release()
+}
+
+// holdLog has another process writing the log called name: it holds the lock
+// and has one record in the file, which nobody else may touch.
+func (f *fleet) holdLog(name string) (release func(), body string) {
+	f.t.Helper()
+	outputs := logging.NewOutputs(f.locks, nil)
+	log, err := logging.New(logging.Options{
+		Log:     config.Log{Path: f.path(name), Rotation: config.RotationSize, MaxSizeMB: 100},
+		Outputs: outputs,
+	})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	log.Info("written by another process")
+	return func() { _ = outputs.Close() }, f.readFile(name)
+}
+
+func TestTheServiceDoesNotStartWhenItsLogIsInUse(t *testing.T) {
+	f := newFleet(t)
+	f.drop("alpha", "a.csv")
+	release, before := f.holdLog("service.log")
+	defer release()
+
+	err := runService(context.Background(), f.config(), nil)
+	var ee *exitError
+	if !errors.As(err, &ee) || ee.code != 2 || !errors.Is(err, lock.ErrLogHeld) || !strings.Contains(err.Error(), "service.log") {
+		t.Fatalf("got %v, want exit 2 naming service.log", err)
+	}
+	if got := f.readFile("service.log"); got != before {
+		t.Errorf("the log of the other process was written to:\n%s", got)
+	}
+	if f.arrived("alpha", "a.csv") {
+		t.Error("alpha ran although the service could not start")
+	}
+}
+
+func TestAJobWhoseLogIsInUseIsNotRun(t *testing.T) {
+	f := newFleet(t)
+	f.drop("alpha", "a.csv")
+	f.drop("gamma", "g.csv")
+	release, before := f.holdLog("jobs.log")
+
+	run := func() error {
+		return runOnce(context.Background(), f.config(), []string{"alpha", "gamma"}, false)
+	}
+	err := run()
+	var ee *exitError
+	if !errors.As(err, &ee) || ee.code != 2 || !errors.Is(err, lock.ErrLogHeld) || !strings.Contains(err.Error(), `job "alpha": log file `) {
+		t.Fatalf("got %v, want exit 2 naming alpha and its log", err)
+	}
+	if got := f.readFile("jobs.log"); got != before {
+		t.Errorf("the log of the other process was written to:\n%s", got)
+	}
+	if f.arrived("alpha", "a.csv") || !f.arrived("gamma", "g.csv") {
+		t.Error("want alpha held back and gamma, which has a log of its own, run")
+	}
+	// alpha itself was not left locked by the attempt.
+	l, err := f.hold("alpha")
+	if err != nil {
+		t.Fatalf("alpha is still locked: %v", err)
+	}
+	_ = l.Release()
+
+	release()
+	if err := run(); err != nil || !f.arrived("alpha", "a.csv") {
+		t.Errorf("once the log is free: %v, arrived %v", err, f.arrived("alpha", "a.csv"))
+	}
+}
+
+func TestALockDirectoryThatCannotBeUsedStopsEverything(t *testing.T) {
+	f := newFleet(t)
+	f.writeFile("locks", "in the way")
+	for name, run := range map[string]func() error{
+		"service":  func() error { return runService(context.Background(), f.config(), nil) },
+		"run-once": func() error { return runOnce(context.Background(), f.config(), []string{"alpha"}, false) },
+	} {
+		var ee *exitError
+		if err := run(); !errors.As(err, &ee) || ee.code != 2 || !strings.Contains(err.Error(), "lock directory") {
+			t.Errorf("%s: got %v, want exit 2 naming the lock directory", name, err)
+		}
+	}
 }
 
 func TestTheServiceNeedsAJobToRun(t *testing.T) {

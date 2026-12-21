@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"unicode"
@@ -306,6 +307,21 @@ func validateScanning(c *Job, add addFunc) {
 	}
 	if c.StableDuration < 0 {
 		add(i18n.Errorf("stable_duration must be >= 0"))
+	}
+	validatePatterns("include", c.Include, add)
+	validatePatterns("exclude", c.Exclude, add)
+}
+
+// validatePatterns refuses a pattern that is not well formed. It would match no
+// name at all: as an include it leaves the job nothing to send, and as an
+// exclude it lets through what it was written to keep back.
+func validatePatterns(key string, patterns []string, add addFunc) {
+	for _, p := range patterns {
+		// Match reads the whole pattern whatever the name is, so an empty one
+		// is enough to find out.
+		if _, err := path.Match(p, ""); err != nil {
+			add(i18n.Errorf("%s: %q is not a valid pattern: a set of characters is written [0-9], and \\ goes before a character that stands for itself, as in \\[", key, p))
+		}
 	}
 }
 

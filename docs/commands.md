@@ -30,7 +30,7 @@
 |---|---|
 | 0 | Everything went through. This includes finding nothing to do, and a service that was stopped. |
 | 1 | The run finished, but a file failed, or a deletion failed or was refused by `max_delete` |
-| 2 | The run could not start or finish: a mistake in the configuration or on the command line, no connection, a job another process is running, or an interruption |
+| 2 | The run could not start or finish: a mistake in the configuration or on the command line, no connection, a job or a log file another process is using, or an interruption |
 
 With several jobs, the worst status counts. `goft test` exits with 2 if any job cannot be used as configured.
 
@@ -87,7 +87,7 @@ goft invoice-upload  /data/out/invoice -> sftp://invoice-sftp/upload/invoice  (d
 A dry run reads the source, waits for files to settle, and stops there. Two things follow:
 
 - It does not know what is at the destination, so it also lists files that `on_exists: skip` or `max_file_size_mb` would skip. A job with `on_exists: update` or `delete_extraneous` is the exception: it [reads the destination too](sync.md#before-the-first-run), so it leaves out unchanged files and lists the deletions.
-- It writes to the job's log and takes the job's lock, as any run does. While the service is running a job, a dry run of it is refused.
+- It writes to the job's log and takes [the same locks](service.md#locks) as any run. While the service is running the job, or writing to the same log file for another one, a dry run is refused.
 
 ## Checking a job: `goft test`
 
@@ -121,7 +121,7 @@ send (write)  writable                                           OK
 
 Writing is tested by creating a directory called `.goft-test-<pid>` and removing it again; `send (times)` uses an empty file. A destination that does not exist yet is not a failure: goft creates it on the first transfer, and tests its parent here.
 
-`goft test` does not take the job's lock, so it can be used while the service is running.
+`goft test` takes no lock and writes no log, so it can be used while the service is running.
 
 ## Listing the jobs: `goft jobs`
 

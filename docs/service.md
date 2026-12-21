@@ -6,7 +6,7 @@
 
 ## How the service behaves
 
-**Starting is all or nothing.** If any enabled job cannot start, because another process holds its lock or its `ssh_config_file` cannot be read, none does, and goft exits with status 2. A server that cannot be reached is not such a case: the job starts and keeps trying.
+**Starting is all or nothing.** If any enabled job cannot start, because another process is running it or its `ssh_config_file` cannot be read, none does, and goft exits with status 2. A server that cannot be reached is not such a case: the job starts and keeps trying.
 
 **Each job runs its own cycles.** A cycle looks for files, transfers them and ends; the next one begins `poll_interval` later. Cycles of one job never overlap, and a slow server holds up only its own job.
 
@@ -31,7 +31,16 @@ $ goft --run-once invoice-upload
 goft: job "invoice-upload": another goft process is running it (pid 4242)
 ```
 
-The operating system releases the lock when the process ends, however it ends. Lock files left in the directory are harmless.
+A log file is locked too, for as long as a process may write to it, since two processes writing one file damage each other's records. This covers `service.log` as well as the logs of the jobs, so a second `goft` with the same configuration is refused:
+
+```console
+$ goft
+goft: log file /var/log/goft/goft.log: another goft process is writing to it (pid 4242)
+```
+
+A run that is refused writes nothing to the log in question. A job that has to run beside the service, although it is not one of the service's, needs a `log.path` that no job of the service uses.
+
+The operating system releases a lock when the process ends, however it ends. Lock files left in the directory are harmless.
 
 Locks are kept in `service.lock_dir`, by default:
 

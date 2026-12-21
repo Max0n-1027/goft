@@ -12,7 +12,7 @@
           "$ref": "#/definitions/log"
         },
         "lock_dir": {
-          "description": "Holds a lock for each running job, so that the same job is never run by two processes at once. Defaults to goft\\locks under ProgramData on Windows, and elsewhere to /tmp/goft-<uid>, private to the account goft runs as.",
+          "description": "Holds a lock for each running job and each open log file, so that no two processes run the same job or write the same log at once. Defaults to goft\\locks under ProgramData on Windows, and elsewhere to /tmp/goft-<uid>, private to the account goft runs as.",
           "type": "string"
         }
       },

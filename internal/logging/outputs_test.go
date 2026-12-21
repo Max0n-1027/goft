@@ -4,14 +4,17 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/Max0n-1027/goft/internal/config"
+	"github.com/Max0n-1027/goft/internal/lock"
 )
 
 // sized is a log section with the defaults a configuration gets: one file,
@@ -23,7 +26,7 @@ func sized(path string) config.Log {
 func TestJobsNamingOneFileShareItWithoutMixingTheirRecords(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
-	o := NewOutputs(nil)
+	o := NewOutputs(t.TempDir(), nil)
 
 	// The same file, named once relatively and once in full.
 	a, err := New(Options{Log: sized("jobs.log"), Job: "a", Direction: config.DirSend, Outputs: o})
@@ -76,7 +79,7 @@ func TestJobsNamingOneFileShareItWithoutMixingTheirRecords(t *testing.T) {
 
 func TestALogFileGetsTheDirectoryItNeeds(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "var", "log", "goft", "job.log")
-	o := NewOutputs(nil)
+	o := NewOutputs(t.TempDir(), nil)
 	l, err := New(Options{Log: sized(path), Job: "j", Outputs: o})
 	if err != nil {
 		t.Fatal(err)
@@ -96,7 +99,7 @@ func TestALogFileThatCannotBeCreatedIsAnError(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A directory cannot be made inside a file.
-	_, err := New(Options{Log: sized(filepath.Join(blocker, "job.log")), Outputs: NewOutputs(nil)})
+	_, err := New(Options{Log: sized(filepath.Join(blocker, "job.log")), Outputs: NewOutputs(t.TempDir(), nil)})
 	if err == nil {
 		t.Error("New() accepted a log under a file")
 	}
@@ -104,7 +107,7 @@ func TestALogFileThatCannotBeCreatedIsAnError(t *testing.T) {
 
 func TestWithoutAFileTheLogGivesStdoutToTheConsole(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	o := NewOutputs(nil)
+	o := NewOutputs(t.TempDir(), nil)
 	o.stdout, o.stderr = &lockedWriter{w: &stdout}, &lockedWriter{w: &stderr}
 
 	plain, err := New(Options{Outputs: o})
@@ -134,7 +137,7 @@ func TestWithoutAFileTheLogGivesStdoutToTheConsole(t *testing.T) {
 
 func TestTheServiceLogNamesNoJob(t *testing.T) {
 	var buf bytes.Buffer
-	o := NewOutputs(nil)
+	o := NewOutputs(t.TempDir(), nil)
 	o.stdout = &lockedWriter{w: &buf}
 	l, err := New(Options{Outputs: o})
 	if err != nil {
@@ -158,7 +161,7 @@ func TestTwoSpellingsOfOneFileShareItsWriter(t *testing.T) {
 		t.Skip("file names keep their case here, so the two spellings are two files")
 	}
 	dir := t.TempDir()
-	o := NewOutputs(nil)
+	o := NewOutputs(t.TempDir(), nil)
 	defer o.Close()
 	for _, name := range []string{"jobs.log", "JOBS.log"} {
 		if _, err := New(Options{Log: sized(filepath.Join(dir, name)), Outputs: o}); err != nil {
@@ -167,5 +170,101 @@ func TestTwoSpellingsOfOneFileShareItsWriter(t *testing.T) {
 	}
 	if len(o.files) != 1 {
 		t.Errorf("%d writers for one file, want 1", len(o.files))
+	}
+}
+
+func TestAFileAnotherProcessIsWritingIsRefused(t *testing.T) {
+	for _, rotation := range []config.Rotation{config.RotationSize, config.RotationDaily} {
+		t.Run(string(rotation), func(t *testing.T) {
+			dir, locks := t.TempDir(), t.TempDir()
+			l := sized(filepath.Join(dir, "jobs.log"))
+			l.Rotation = rotation
+
+			// Two sets of outputs are what two processes have.
+			first, second := NewOutputs(locks, nil), NewOutputs(locks, nil)
+			log, err := New(Options{Log: l, Outputs: first})
+			if err != nil {
+				t.Fatal(err)
+			}
+			log.Info("one")
+			if _, err := New(Options{Log: l, Outputs: second}); !errors.Is(err, lock.ErrLogHeld) {
+				t.Fatalf("New for a log in use = %v, want ErrLogHeld", err)
+			}
+
+			// Its own process may open it as often as it has jobs.
+			again, err := New(Options{Log: l, Outputs: first})
+			if err != nil {
+				t.Fatalf("New for the process that has it = %v", err)
+			}
+			again.Info("two")
+
+			// Once the first has finished, the other carries on after it.
+			if err := first.Close(); err != nil {
+				t.Fatal(err)
+			}
+			log, err = New(Options{Log: l, Outputs: second})
+			if err != nil {
+				t.Fatalf("New after the first closed it = %v", err)
+			}
+			log.Info("three")
+			if err := second.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			files, err := filepath.Glob(filepath.Join(dir, "*"))
+			if err != nil || len(files) != 1 {
+				t.Fatalf("files = %v, %v, want the one log", files, err)
+			}
+			raw, err := os.ReadFile(files[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for line := range strings.Lines(string(raw)) {
+				var r struct{ Msg string }
+				if err := json.Unmarshal([]byte(line), &r); err != nil {
+					t.Fatalf("broken record %q: %v", line, err)
+				}
+				got = append(got, r.Msg)
+			}
+			if want := []string{"one", "two", "three"}; !slices.Equal(got, want) {
+				t.Errorf("records = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+func TestALogWithoutAFileNeedsNoLock(t *testing.T) {
+	locks := filepath.Join(t.TempDir(), "locks")
+	for _, console := range []bool{false, true} {
+		if _, err := New(Options{ConsoleEnabled: console, Outputs: NewOutputs(locks, nil)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(locks); !os.IsNotExist(err) {
+		t.Errorf("the lock directory was created for a log on a stream: %v", err)
+	}
+}
+
+func TestALogThatCannotBeOpenedIsNotLeftLocked(t *testing.T) {
+	dir, locks := t.TempDir(), t.TempDir()
+	blocker := filepath.Join(dir, "logs")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l := sized(filepath.Join(blocker, "job.log"))
+	o := NewOutputs(locks, nil)
+	if _, err := New(Options{Log: l, Outputs: o}); err == nil {
+		t.Fatal("a log under a file was opened")
+	}
+	if err := os.Remove(blocker); err != nil {
+		t.Fatal(err)
+	}
+	other := NewOutputs(locks, nil)
+	if _, err := New(Options{Log: l, Outputs: other}); err != nil {
+		t.Errorf("New once the way is clear = %v", err)
+	}
+	if err := other.Close(); err != nil {
+		t.Fatal(err)
 	}
 }

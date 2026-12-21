@@ -33,8 +33,8 @@ func signalContext(parent context.Context) (context.Context, context.CancelFunc)
 	return signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
 }
 
-// lockDir is where the jobs' locks are kept: service.lock_dir, or the
-// default for this system.
+// lockDir is where the locks are kept: service.lock_dir, or the default for
+// this system.
 func lockDir(cfg *config.Config) (string, error) {
 	if cfg.Service.LockDir != "" {
 		return cfg.Service.LockDir, nil
@@ -62,8 +62,9 @@ type running struct {
 // start prepares a job to run: takes its lock, opens its log and records the
 // settings it is about to use, resolves its connection, and builds its engine.
 //
-// The lock comes first. A job another process is running is refused before
-// anything is written to its log, which belongs to the process running it.
+// The lock comes first, so that a job another process is running is refused as
+// that rather than for its log, which that process is writing. A log another
+// process is writing for some other job is refused as well.
 func (s *session) start(job *config.Job, single, dryRun bool) (*running, error) {
 	l, err := lock.Acquire(s.locks, job.Name, config.PathKey(job.SourceFile))
 	if err != nil {
@@ -181,8 +182,16 @@ func reportResolution(log *slog.Logger, remote config.Remote) error {
 // job that cannot start — a lock another process holds, a connection setting
 // that cannot be resolved — stops the service starting at all, and every such
 // job is reported together.
+//
+// Nothing is written to the service's log before it is known that no other
+// process is writing there, so a lock directory that cannot be used, or a log
+// that is taken, is reported to the caller alone.
 func runService(ctx context.Context, cfg *config.Config, ready func()) error {
-	outputs := logging.NewOutputs(nil)
+	locks, err := lockDir(cfg)
+	if err != nil {
+		return startupError(err)
+	}
+	outputs := logging.NewOutputs(locks, nil)
 	defer outputs.Close()
 
 	level, _ := config.ParseLevel(cfg.Service.Log.Level)
@@ -205,12 +214,8 @@ func runService(ctx context.Context, cfg *config.Config, ready func()) error {
 	for i, j := range jobs {
 		names[i] = j.Name
 	}
-	locks, lockErr := lockDir(cfg)
 	svc.Info("service starting", logging.KeyEvent, logging.EventService,
 		"config", cfg.SourceFile, "job_files", cfg.JobFiles, "jobs", names, "lock_dir", locks)
-	if lockErr != nil {
-		return fail(lockErr)
-	}
 	if len(jobs) == 0 {
 		return fail(i18n.Errorf("no job is enabled in %s", cfg.SourceFile))
 	}
@@ -275,7 +280,7 @@ func runOnce(ctx context.Context, cfg *config.Config, names []string, dryRun boo
 		return startupError(err)
 	}
 
-	sess := &session{cfg: cfg, outputs: logging.NewOutputs(nil), locks: locks}
+	sess := &session{cfg: cfg, outputs: logging.NewOutputs(locks, nil), locks: locks}
 	defer sess.outputs.Close()
 
 	var (

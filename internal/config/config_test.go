@@ -858,3 +858,30 @@ func TestWarningsFlagDeletionWithoutALimit(t *testing.T) {
 		t.Error("the warning stays with max_delete set")
 	}
 }
+
+func TestValidateRejectsMalformedPatterns(t *testing.T) {
+	cfg := validJob(t.TempDir())
+
+	for _, bad := range []string{"[a", "a[", "*[", "[]", "[a-]", `a\`} {
+		cfg.Include, cfg.Exclude = []string{"*.csv", bad}, nil
+		if err := validate(cfg); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("include: %q is not a valid pattern", bad)) {
+			t.Errorf("include %q: validate() = %v, want it refused by name", bad, err)
+		}
+		cfg.Include, cfg.Exclude = nil, []string{bad, "*.tmp"}
+		if err := validate(cfg); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("exclude: %q is not a valid pattern", bad)) {
+			t.Errorf("exclude %q: validate() = %v, want it refused by name", bad, err)
+		}
+	}
+
+	// Every bad pattern is reported, not only the first.
+	cfg.Include, cfg.Exclude = []string{"[a", "[b"}, []string{"[c"}
+	if err := validate(cfg); err == nil || strings.Count(err.Error(), "is not a valid pattern") != 3 {
+		t.Errorf("validate() = %v, want all three patterns named", err)
+	}
+
+	cfg.Include = []string{"*", "*.csv", "report_[0-9][0-9].csv", "[^.]*", "data?.txt", `\[draft\]*`, "請求書*.csv"}
+	cfg.Exclude = []string{"*.tmp", "*.part", ".*"}
+	if err := validate(cfg); err != nil {
+		t.Errorf("validate() = %v, want well-formed patterns accepted", err)
+	}
+}

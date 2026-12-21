@@ -22,6 +22,8 @@ If that does not settle it, run the job with `--log-level debug` and read the [l
 | `... must be a string, not a number: put the value in quotes` | YAML reads `1234` as a number. Write `"1234"`. |
 | `environment variables are not set: ...` | The configuration names `${NAME}`, and the service does not have it. With systemd, set it in the unit. |
 | `another goft process is running it (pid ...)` | The service, or another run, has the job. This goes for `--dry-run` too. Stop it first, or use `goft test`, which works alongside. |
+| `log file ...: another goft process is writing to it (pid ...)` | The service, or another run, writes to the same log file. If it is not `goft` started twice, give the job [a `log.path` of its own](logging.md#files-and-rotation). |
+| `include: ... is not a valid pattern` | A `[` without its `]`, or a `\` at the end. Write `\[` for a `[` in the name itself. |
 | `... is a job file from before goft ran several jobs at once` | See [Upgrading](configuration.md#upgrading). |
 
 **The Windows service starts and stops again.** The reason is in the Application event log, as event 3 of the service. The System log only repeats status 2 as "The system cannot find the file specified", which has nothing to do with it. The usual reasons are a log without a `path` and a relative path in `binpath=`.

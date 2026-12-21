@@ -1,10 +1,16 @@
-// Package lock keeps a job from running in two processes at once.
+// Package lock keeps a job from running, and a log file from being written, in
+// two processes at once.
 //
 // Two processes running the same job would read the same files and write them
 // under the same temporary names: one overwriting the other's half-sent file,
 // both sending what one should have, and with post_action delete one taking a
 // source away while the other is still reading it. A lock per job, taken before
 // the job starts and held until it ends, turns the second into a refusal.
+//
+// A log file is rotated by the process writing it, which also keeps its place
+// in the file. A second process writing the same file overwrites the records of
+// the first, or has the file renamed and compressed under it. A lock per log
+// file, held as long as the process may write to it, prevents that as well.
 //
 // The lock is the operating system's, on a file: flock where there is one,
 // LockFileEx on Windows. It belongs to the open file rather than to the file's
@@ -29,10 +35,13 @@ import (
 	"github.com/Max0n-1027/goft/internal/i18n"
 )
 
-// ErrHeld reports a lock another process holds.
+// ErrHeld reports a job another process is running.
 var ErrHeld = i18n.Errorf("another goft process is running it")
 
-// Lock is a job's lock, held until it is released.
+// ErrLogHeld reports a log file another process is writing.
+var ErrLogHeld = i18n.Errorf("another goft process is writing to it")
+
+// Lock is the lock of a job or a log file, held until it is released.
 type Lock struct {
 	f *os.File
 }
@@ -42,10 +51,32 @@ type Lock struct {
 // config.PathKey gives it. When another process holds the lock the error wraps
 // [ErrHeld] and says which process, where it can.
 func Acquire(dir, name, origin string) (*Lock, error) {
+	l, err := take(dir, FileName(name, origin), ErrHeld)
+	if errors.Is(err, ErrHeld) {
+		return nil, i18n.Errorf("job %q: %w", name, err)
+	}
+	return l, err
+}
+
+// AcquireLog takes the lock for writing the log file at path, in dir. id
+// identifies the file however it is spelled, as config.PathKey gives it. When
+// another process holds the lock the error wraps [ErrLogHeld] and says which
+// process, where it can.
+func AcquireLog(dir, path, id string) (*Lock, error) {
+	l, err := take(dir, LogFileName(id), ErrLogHeld)
+	if errors.Is(err, ErrLogHeld) {
+		return nil, i18n.Errorf("log file %s: %w", path, err)
+	}
+	return l, err
+}
+
+// take locks the file called name in dir, creating both if need be. When
+// another process holds it the error wraps held.
+func take(dir, name string, held error) (*Lock, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, i18n.Errorf("lock directory %s: %w", dir, err)
 	}
-	path := filepath.Join(dir, FileName(name, origin))
+	path := filepath.Join(dir, name)
 	f, err := openFile(path)
 	if err != nil {
 		return nil, i18n.Errorf("lock %s: %w", path, err)
@@ -59,9 +90,9 @@ func Acquire(dir, name, origin string) (*Lock, error) {
 		_ = f.Close()
 		if errors.Is(err, errWouldBlock) {
 			if holder != "" {
-				return nil, i18n.Errorf("job %q: %w (pid %s)", name, ErrHeld, holder)
+				return nil, i18n.Errorf("%w (pid %s)", held, holder)
 			}
-			return nil, i18n.Errorf("job %q: %w", name, ErrHeld)
+			return nil, held
 		}
 		return nil, i18n.Errorf("lock %s: %w", path, err)
 	}
@@ -101,9 +132,25 @@ func (l *Lock) Release() error {
 // already plain readable.
 func FileName(name, origin string) string {
 	name = strings.ToLower(name)
-	sum := sha256.Sum256([]byte(name + "\x00" + origin))
+	return fileName("job", name, name+"\x00"+origin)
+}
+
+// LogFileName is the name of the lock file for the log file id identifies: the
+// log file's own name, then a digest of its whole path.
+func LogFileName(id string) string {
+	return fileName("log", filepath.Base(id), id)
+}
+
+// maxLabel is how much of a label a lock file's name keeps. File systems allow
+// 255 bytes for a name, and a label outside ASCII takes nine for a character.
+const maxLabel = 200
+
+// fileName names a lock file: what it locks, a label for a person to read, and
+// a digest of id, which is what tells one lock from another.
+func fileName(kind, label, id string) string {
+	sum := sha256.Sum256([]byte(id))
 	var b strings.Builder
-	for _, c := range []byte(name) {
+	for _, c := range []byte(label) {
 		switch {
 		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '_', c == '.':
 			b.WriteByte(c)
@@ -111,7 +158,11 @@ func FileName(name, origin string) string {
 			fmt.Fprintf(&b, "%%%02X", c)
 		}
 	}
-	return "job-" + b.String() + "-" + hex.EncodeToString(sum[:6]) + ".lock"
+	label = b.String()
+	if len(label) > maxLabel {
+		label = label[:maxLabel]
+	}
+	return kind + "-" + label + "-" + hex.EncodeToString(sum[:6]) + ".lock"
 }
 
 // readHolder reads the process id the holder left in the file, if any.

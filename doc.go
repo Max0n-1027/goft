@@ -101,8 +101,8 @@ poll_interval apart. Either all of them start or none does. On Ctrl+C, SIGTERM
 or a stop from the Windows service manager, goft starts no new file, finishes
 those under way and exits.
 
-A job holds a lock while it runs, so a second process that tries to run it is
-refused.
+A job is locked while it runs, and a log file while a process may write to it. A
+second process that tries to run the job, or to write to the file, is refused.
 
 On Windows, goft is registered as a service with sc.exe or New-Service:
 
@@ -124,8 +124,8 @@ then on Windows the display language.
 	0  everything went through, or the service was stopped
 	1  a file failed, or a deletion failed or was refused by max_delete
 	2  the run could not start or finish: a mistake in the configuration or on
-	   the command line, no connection, a job another process is running, or an
-	   interruption
+	   the command line, no connection, a job or a log file another process is
+	   using, or an interruption
 
 With several jobs, the worst status counts.
 
