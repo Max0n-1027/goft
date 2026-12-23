@@ -97,7 +97,7 @@ Its level is INFO for a file that was sent or skipped, WARN for the first `size_
 | `transfer` | see above | The outcome of a file |
 | `retrying transfer` | WARN | An attempt failed. `attempt` is the one coming up, `of` the limit, `retry_in_ms` the wait, `error` the reason |
 | `step` | DEBUG | One step of a transfer: `step` is `mkdir`, `compare`, `recheck`, `write`, `verify`, `mtime`, `rename` or `postaction`, with its `duration_ms` |
-| `could not remove temporary file` | WARN | `dst`, `error` |
+| `could not remove temporary file` | WARN | It stays at the destination. `dst`, `error` |
 | `removed empty directory` | INFO | `src` |
 | `delete` | INFO, or ERROR | A deletion by `delete_extraneous`. `dst`, `bytes` or `dir`, `result`, `error` |
 | `retrying delete` | WARN | As `retrying transfer` |
@@ -143,7 +143,7 @@ And this is a file that failed at the step `write`, because the server did not a
 
 ## Files and rotation
 
-Without a `path`, the log goes to stdout, or to stderr while the console output is on. With one, goft creates the directory if needed.
+Without a `path`, the log goes to stdout, or to stderr while the console output is on. With one, goft creates the directory if needed. If a job's file cannot be written, goft stops with exit status 2 before it transfers anything, and the service does not start.
 
 | `rotation` | The log is written to | A new file is started |
 |---|---|---|

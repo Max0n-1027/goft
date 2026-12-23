@@ -91,6 +91,9 @@ type Engine struct {
 	// refused nothing.
 	refused int
 
+	// left are the temporary files still to be removed at the destination.
+	left leftovers
+
 	// reportMu serialises result reporting so that the collector, the log and
 	// the console see one result at a time and in a consistent order.
 	reportMu sync.Mutex
@@ -461,7 +464,9 @@ func (e *Engine) dispatch(ctx context.Context, conns []*conn, targets []target, 
 		})
 	}
 
-	if err := g.Wait(); err != nil {
+	err := g.Wait()
+	e.removeLeftovers(ctx, conns[0])
+	if err != nil {
 		return collector.Summary(), err
 	}
 
@@ -589,6 +594,9 @@ type target struct {
 	// before the transfers is compared again by its worker.
 	modTime time.Time
 	decided bool
+	// before is the source as it was before any of it was read, or nil while
+	// it has not been looked at or could not be; see [Engine.noteSource].
+	before *fsys.FileInfo
 }
 
 // markCaseCollisions finds files that differ only in case, for a destination

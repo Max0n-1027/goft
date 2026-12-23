@@ -61,13 +61,7 @@ func (l *Local) List(_ context.Context, dir string) ([]Entry, error) {
 			}
 			return nil, err
 		}
-		out = append(out, Entry{
-			Name:      de.Name(),
-			Size:      info.Size(),
-			ModTime:   info.ModTime(),
-			IsDir:     info.IsDir(),
-			IsRegular: info.Mode().IsRegular(),
-		})
+		out = append(out, entryOf(info))
 	}
 	return out, nil
 }
@@ -169,17 +163,30 @@ func MoveFile(from, to string) error {
 	return withLockRetry(func() error { return os.Remove(from) })
 }
 
+// copyFile copies a file with the permissions and the modification time it has,
+// which a rename would have kept.
+//
+// The copy is created with the permissions of the original rather than given
+// them at the end, so that a file only its owner may read is not open to others
+// at any time. What the umask takes off is then put back, and the time set,
+// where the volume can: one that knows neither is no reason to refuse the move,
+// and leaves the copy no more open than the original.
 func copyFile(from, to string) error {
 	src, err := os.Open(from)
 	if err != nil {
 		return err
 	}
 	defer src.Close()
-
-	dst, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, transferredFileMode)
+	info, err := src.Stat()
 	if err != nil {
 		return err
 	}
+
+	dst, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, info.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	_ = dst.Chmod(info.Mode().Perm())
 	if _, err := io.Copy(dst, src); err != nil {
 		dst.Close()
 		_ = os.Remove(to)
@@ -190,7 +197,11 @@ func copyFile(from, to string) error {
 		_ = os.Remove(to)
 		return err
 	}
-	return dst.Close()
+	if err := dst.Close(); err != nil {
+		return err
+	}
+	_ = os.Chtimes(to, time.Time{}, info.ModTime())
+	return nil
 }
 
 // withLockRetry retries an operation that Windows may reject while another

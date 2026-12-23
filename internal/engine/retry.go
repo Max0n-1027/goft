@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"net"
 	"net/textproto"
 
 	"github.com/Max0n-1027/goft/internal/i18n"
@@ -37,11 +38,21 @@ var ErrSourceChanged = i18n.Errorf("the source changed while it was being transf
 //   - the source changed while it was being sent, which settling on a later
 //     cycle deals with rather than an immediate retry.
 //
+// A connection that timed out is not the run shutting down, although the net
+// package has it answer to the same error.
+//
 // Verification failures are deliberately absent: a hash mismatch can come from
 // corruption in flight, which is precisely what a second attempt fixes.
 func Retryable(err error) bool {
 	if err == nil {
 		return false
+	}
+	// Asked first, because the net package has a connection that timed out
+	// answer to context.DeadlineExceeded as well. It is the network's own type
+	// that tells it from the run's context: that also says it is a timeout.
+	var netErr *net.OpError
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return true
 	}
 	switch {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):

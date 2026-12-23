@@ -49,6 +49,20 @@ Locks are kept in `service.lock_dir`, by default:
 
 Two processes see each other only if they use the same directory. Set `lock_dir` when that would not be so: when the service and a person use different accounts, or with systemd's `PrivateTmp`.
 
+The simplest way to run a job of the service by hand is as the service's own account, which has the same locks, keys and logs:
+
+```bash
+sudo -u svc-transfer goft -c /etc/goft/goft.yaml --run-once invoice-upload
+```
+
+For different accounts to share locks on Linux or macOS, give the directory a group they are all in, and let the group write to it. goft then opens each lock file to that group. Do not set the sticky bit.
+
+```bash
+sudo install -d -o svc-transfer -g goft -m 2770 /var/lib/goft/locks
+```
+
+Only locks are shared this way. A log file belongs to the account that first wrote it, and a job whose log cannot be written does not run, so accounts that share locks need log files of their own.
+
 A job is identified by its name and the file that defines it. Jobs of the same name in two different files are different jobs.
 
 ## Linux: systemd

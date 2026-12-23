@@ -436,7 +436,9 @@ func TestPublishReportsWhyTheDestinationCouldNotBeCleared(t *testing.T) {
 	h.cfg.OnExists = config.OnExistsOverwrite
 	h.write(h.srcDir, "a.csv", "new")
 	h.write(h.dstDir, "a.csv", "old")
-	h.dst.FailOp(fsys.OpRename, fmt.Errorf("rename: %w", fs.ErrPermission))
+	// Only the rename onto the name that is taken is refused: a server that
+	// refuses every rename is not asked to remove anything.
+	h.dst.FailOpTimes(fsys.OpRename, fmt.Errorf("rename: %w", fs.ErrPermission), 1)
 	h.dst.FailOp(fsys.OpRemove, fmt.Errorf("unlink: %w", fs.ErrPermission))
 
 	s := h.run()

@@ -65,6 +65,10 @@ func checkFile(f *os.File) error {
 	return nil
 }
 
+// shareFile does nothing: a new file has the permissions of its directory here,
+// so a directory the accounts share is enough.
+func shareFile(*os.File, string) {}
+
 // The locked range lies past anything the file will hold, so the process id
 // written at its start stays readable to the process that is refused.
 const (

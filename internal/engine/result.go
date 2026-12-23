@@ -20,7 +20,10 @@ only then renamed onto its real name, so a name on the receiving side never
 refers to a partial file. A failure is reported as a [Result] rather than
 returned, so that one bad file does not end the cycle; failures that could
 plausibly go differently next time are retried over a rebuilt connection, which
-[Retryable] decides.
+[Retryable] decides. The source is looked at before it is read, afterwards and
+once more before it is deleted or moved, so that a file still being written is
+neither published nor lost. A temporary file whose connection was gone before it
+could be removed is removed over a later one.
 
 A job keeping a copy in step adds two things to a cycle. With on_exists:
 update, the files whose copy already has the same size and modification time
@@ -29,13 +32,15 @@ source's time before it is renamed into place. With delete_extraneous, the
 receiving side is walked with the job's own filters once the transfers are
 done, and what the sending side does not have is deleted: files first, then
 the directories that leaves empty. max_delete holds every deletion back when
-there would be more than it allows. Each deletion is reported as a [Deletion].
+there would be more than it allows, and so does a directory that could not be
+listed. Each deletion is reported as a [Deletion].
 */
 package engine
 
 import (
 	"log/slog"
-	"sort"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -236,17 +241,8 @@ func (c *Collector) Emptied() []string {
 		}
 	}
 
-	dirs := make([]string, 0, len(all))
-	for d := range all {
-		dirs = append(dirs, d)
-	}
-	sort.Slice(dirs, func(i, j int) bool {
-		di, dj := len(fsys.Segments(dirs[i])), len(fsys.Segments(dirs[j]))
-		if di != dj {
-			return di > dj
-		}
-		return dirs[i] < dirs[j]
-	})
+	dirs := slices.Collect(maps.Keys(all))
+	sortDeepestFirst(dirs)
 	return dirs
 }
 

@@ -97,7 +97,7 @@ goft はログを JSON Lines で書きます。1行が1つの JSON オブジェ�
 | `transfer` | 上を参照 | ファイルの結果 |
 | `retrying transfer` | WARN | 試行が失敗した。`attempt` は次が何回目か、`of` は上限、`retry_in_ms` は待ち時間、`error` は理由 |
 | `step` | DEBUG | 転送の1つの手順。`step` は `mkdir`・`compare`・`recheck`・`write`・`verify`・`mtime`・`rename`・`postaction` のどれか。`duration_ms` を持つ |
-| `could not remove temporary file` | WARN | `dst`、`error` |
+| `could not remove temporary file` | WARN | 一時ファイルが転送先に残っている。`dst`、`error` |
 | `removed empty directory` | INFO | `src` |
 | `delete` | INFO か ERROR | `delete_extraneous` による削除。`dst`、`bytes` か `dir`、`result`、`error` |
 | `retrying delete` | WARN | `retrying transfer` と同じ |
@@ -143,7 +143,7 @@ debug レベルでは、転送の手順ごとに、かかった時間を記録�
 
 ## ファイルとローテーション
 
-`path` がなければ、ログは標準出力に出ます。画面表示が有効な間は標準エラー出力です。`path` があれば、必要に応じてディレクトリを作ります。
+`path` がなければ、ログは標準出力に出ます。画面表示が有効な間は標準エラー出力です。`path` があれば、必要に応じてディレクトリを作ります。ジョブのログファイルに書き込めなければ、goft は何も転送せずに終了コード 2 で終わり、サービスも起動しません。
 
 | `rotation` | 書き込むファイル | 新しいファイルに切り替わるとき |
 |---|---|---|

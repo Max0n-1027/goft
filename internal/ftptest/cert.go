@@ -51,16 +51,7 @@ func newCA(t *testing.T) *testCA {
 func (ca *testCA) issue(t *testing.T, ip string) tls.Certificate {
 	t.Helper()
 	key := newKey(t)
-	tmpl := &x509.Certificate{
-		SerialNumber: serial(t),
-		Subject:      pkix.Name{CommonName: ip},
-		IPAddresses:  []net.IP{net.ParseIP(ip)},
-		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(24 * time.Hour),
-		KeyUsage:     x509.KeyUsageDigitalSignature,
-		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca.cert, &key.PublicKey, ca.key)
+	der, err := x509.CreateCertificate(rand.Reader, serverCert(t, ip), ca.cert, &key.PublicKey, ca.key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +69,18 @@ func (ca *testCA) file(t *testing.T) string {
 func selfSigned(t *testing.T, ip string) (tls.Certificate, string) {
 	t.Helper()
 	key := newKey(t)
-	tmpl := &x509.Certificate{
+	tmpl := serverCert(t, ip)
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, writePEM(t, der)
+}
+
+// serverCert is what a certificate for a server at ip says, whoever signs it.
+func serverCert(t *testing.T, ip string) *x509.Certificate {
+	t.Helper()
+	return &x509.Certificate{
 		SerialNumber: serial(t),
 		Subject:      pkix.Name{CommonName: ip},
 		IPAddresses:  []net.IP{net.ParseIP(ip)},
@@ -87,11 +89,6 @@ func selfSigned(t *testing.T, ip string) (tls.Certificate, string) {
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, writePEM(t, der)
 }
 
 func writePEM(t *testing.T, der []byte) string {

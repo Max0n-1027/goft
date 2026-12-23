@@ -40,6 +40,7 @@ package config
 import (
 	"math"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -361,6 +362,45 @@ type Log struct {
 	MaxAgeDays int `mapstructure:"max_age_days"`
 	// Compress gzips the files that have been rotated away.
 	Compress bool `mapstructure:"compress"`
+}
+
+// Layouts of the date in the name of a log rotated by date. Free-form layouts
+// are deliberately not accepted: a layout containing "/" or ":" would produce
+// file names that are illegal on Windows.
+const (
+	layoutDaily   = "2006-01-02"
+	layoutMonthly = "2006-01"
+	// layoutBackup is what a file rotated out for its size is stamped with, by
+	// the library that does it.
+	layoutBackup = "2006-01-02T15-04-05.000"
+)
+
+// File is the file the log is written to at now: Path itself, or with a
+// rotation by date Path with the date before its extension.
+func (l Log) File(now time.Time) string {
+	switch l.Rotation {
+	case RotationDaily:
+		return stamped(l.Path, now.Format(layoutDaily))
+	case RotationMonthly:
+		return stamped(l.Path, now.Format(layoutMonthly))
+	default:
+		return l.Path
+	}
+}
+
+// backup is the name a file rotated out for its size at now is kept under.
+func (l Log) backup(now time.Time) string {
+	name := stamped(l.File(now), now.Format(layoutBackup))
+	if l.Compress {
+		name += ".gz"
+	}
+	return name
+}
+
+// stamped puts stamp before the extension of path.
+func stamped(path, stamp string) string {
+	ext := filepath.Ext(path)
+	return strings.TrimSuffix(path, ext) + "-" + stamp + ext
 }
 
 // Config is everything one goft process runs: the settings of the service

@@ -292,3 +292,45 @@ func TestARetryWritesUnderAnotherName(t *testing.T) {
 		t.Errorf("destination = %q, want the file published under its real name", got)
 	}
 }
+
+func TestThePostActionSurvivesAReconnectionThatFails(t *testing.T) {
+	// With on_exists: skip the next cycle finds the file at the destination and
+	// skips it, so a source this cycle does not delete is never deleted.
+	h := withRetry(newHarness(t), 4)
+	h.cfg.PostAction = config.PostDelete
+	h.write(h.srcDir, "a.csv", "payload")
+	h.src.FailOpTimes(fsys.OpRemove, errors.New("connection reset by peer"), 1)
+	opened := 0
+	e := h.engine(&recorder{}, h.src, h.dst, func(o *Options) {
+		o.NewSrc = func(context.Context) (fsys.FS, error) {
+			if opened++; opened == 2 {
+				return nil, errors.New("connection refused")
+			}
+			return h.src, nil
+		}
+	})
+
+	s := cycle(t, e)
+
+	if s.Succeeded != 1 || h.exists(h.srcDir, "a.csv") {
+		t.Errorf("summary = %+v, source still there: %v; want it deleted over the third connection",
+			s, h.exists(h.srcDir, "a.csv"))
+	}
+	if n := h.dst.Count(fsys.OpWrite); n != 1 {
+		t.Errorf("the file was written %d times, want once", n)
+	}
+}
+
+func TestThePostActionGivesUpAfterMaxAttempts(t *testing.T) {
+	h := withRetry(newHarness(t), 3)
+	h.cfg.PostAction = config.PostDelete
+	h.write(h.srcDir, "a.csv", "payload")
+	h.src.FailOp(fsys.OpRemove, errors.New("connection reset by peer"))
+
+	if s := h.run(); s.Failed != 1 {
+		t.Errorf("summary = %+v, want the failure reported", s)
+	}
+	if n := h.src.Count(fsys.OpRemove); n != 3 {
+		t.Errorf("tried to delete the source %d times, want the configured maximum of 3", n)
+	}
+}

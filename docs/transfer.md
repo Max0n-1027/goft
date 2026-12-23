@@ -57,10 +57,10 @@ Destination directories that do not exist are created, `remote.path` included.
 ## Sending and verifying
 
 1. **Write.** The file is written as `<name>.goft.tmp` beside its final name. With `verify: hash` it is hashed on the way.
-2. **Compare the size.** If the number of bytes read is not the size the file had settled at, it was still being written: the copy is dropped and the file fails.
+2. **Check the source.** The number of bytes read has to be the size the file had settled at, and the file has to have the size and modification time it had just before it was read. Otherwise something was still writing to it: the copy is dropped and the file fails. Where an FTP server does not give the time, the size alone decides.
 3. **Verify.** `hash` reads the copy back from the destination and compares the hashes; `length` compares the sizes; `none` skips this step.
 4. **Set the time**, for `on_exists: update` only.
-5. **Rename** to the final name. With `on_exists: skip`, goft first looks once more whether the name has been taken in the meantime. If the server refuses to rename onto an existing file, the old file is removed first.
+5. **Rename** to the final name. With `on_exists: skip`, a file that has taken the name in the meantime is left alone and the copy is dropped. Otherwise, if the server refuses to rename onto an existing file, the old file is removed first. Before that, goft renames the new one to another temporary name: on a server that allows no renaming at all, the old file stays.
 
 While a transfer is running, the destination looks like this:
 
@@ -94,6 +94,8 @@ The hash is XXH64. It detects damage in transit; it is not a protection against 
 
 If `move_to` already has a file of that name, the move fails and the source stays. goft does not invent another name.
 
+`move_to` may be on another disk. The file then keeps its modification time and, on Linux and macOS, its permissions, as it does on the same disk.
+
 ### Emptied directories
 
 With `remove_empty_dirs`, a subdirectory whose last file this cycle took away is removed, and its parents too if that empties them. `local.path` itself (`remote.path` for a `recv` job) is never removed, nor is a directory that was empty before or has received something new.
@@ -126,7 +128,7 @@ When only `post_action` fails, only `post_action` is retried; the file is not se
 
 A file that fails does not stop the others. The next cycle finds it still in the source and tries again.
 
-goft removes its temporary file after a failure. Where that is not possible, because the connection is gone or goft was killed, the file stays and a later attempt overwrites it.
+goft removes its temporary file after a failure, over the next connection if this one is gone. If goft was killed, the file stays until a later attempt overwrites it.
 
 ## Names a destination cannot hold
 

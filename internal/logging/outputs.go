@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Max0n-1027/goft/internal/config"
+	"github.com/Max0n-1027/goft/internal/i18n"
 	"github.com/Max0n-1027/goft/internal/lock"
 )
 
@@ -66,7 +67,8 @@ func NewOutputs(locks string, now func() time.Time) *Outputs {
 // Every logger writing to one file shares its rotation, so the settings of the
 // first to ask decide it; [config.Validate] has already refused a
 // configuration where they would differ. A file another process is writing is
-// an error wrapping [lock.ErrLogHeld].
+// an error wrapping [lock.ErrLogHeld]; one that cannot be opened for writing is
+// an error too.
 func (o *Outputs) For(l config.Log, console bool) (io.Writer, error) {
 	switch {
 	case l.Path != "":
@@ -106,6 +108,13 @@ func (o *Outputs) file(l config.Log) (io.Writer, error) {
 	}
 	l.Path = path
 	f := logFile{WriteCloser: newRotatingWriter(l, o.now), lock: held}
+	// The writer opens its file on the first write, and slog drops the error
+	// of a record that cannot be written. Writing nothing has it opened here,
+	// where a log that cannot be kept stops the job before it does anything.
+	if _, err := f.Write(nil); err != nil {
+		_ = f.Close()
+		return nil, i18n.Errorf("log file %s cannot be written: %w", path, err)
+	}
 	o.files[key] = f
 	return f, nil
 }

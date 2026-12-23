@@ -192,7 +192,7 @@ func TestConcurrentWritesDoNotInterleave(t *testing.T) {
 		<-done
 	}
 
-	body, err := os.ReadFile(filepath.Join(dir, "job-"+now.Format(layoutDaily)+".log"))
+	body, err := os.ReadFile(filepath.Join(dir, "job-"+now.Format("2006-01-02")+".log"))
 	if err != nil {
 		t.Fatal(err)
 	}

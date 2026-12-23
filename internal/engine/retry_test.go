@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/textproto"
 	"testing"
+	"time"
 )
 
 func TestRetryableClassification(t *testing.T) {
@@ -60,5 +61,31 @@ func TestAFileTheServerCallsBusyIsRetried(t *testing.T) {
 	busy := fmt.Errorf("list: %w", &textproto.Error{Code: 450, Msg: "file busy"})
 	if !Retryable(busy) {
 		t.Error("a file the server says is busy should be tried again")
+	}
+}
+
+func TestAConnectionThatTimesOutIsRetried(t *testing.T) {
+	// Go reports a dial that ran out of time as context.DeadlineExceeded too,
+	// which was taken for the run being stopped: the outage retrying is there
+	// for was the one failure it gave up on at once.
+	//
+	// The deadline has passed before the dial starts. With one that is only very
+	// close, Windows mostly has the connection refused first.
+	_, err := (&net.Dialer{Deadline: time.Unix(1, 0)}).Dial("tcp", "127.0.0.1:9")
+	if err == nil {
+		t.Fatal("the dial should have timed out")
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("%v is not a context.DeadlineExceeded, so this test tests nothing", err)
+	}
+	if !Retryable(fmt.Errorf("connect: %w", err)) {
+		t.Errorf("Retryable(%v) = false, want another attempt", err)
+	}
+
+	// A dial cut short by the run being stopped is not one that timed out.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := (&net.Dialer{}).DialContext(ctx, "tcp", "127.0.0.1:9"); Retryable(err) {
+		t.Errorf("Retryable(%v) = true, want a stopped run to stop", err)
 	}
 }

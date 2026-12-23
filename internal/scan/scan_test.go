@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Max0n-1027/goft/internal/fsys"
+	"github.com/Max0n-1027/goft/internal/i18n"
 )
 
 func write(t *testing.T, dir, name, body string) {
@@ -263,10 +264,22 @@ func (r refusing) List(ctx context.Context, dir string) ([]fsys.Entry, error) {
 func TestWalkStopsAtAListingItCannotRead(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "sub/a.csv", "1")
-	for _, refused := range []string{"", "sub"} {
+	// The error names a directory below the root, and says so in Japanese too.
+	for refused, want := range map[string][2]string{
+		"":    {"permission denied", "permission denied"},
+		"sub": {"list sub: permission denied", "sub の一覧: permission denied"},
+	} {
 		src := refusing{FS: fsys.NewLocal(dir), dir: refused}
-		if tree, err := Walk(context.Background(), src, true, NewFilter(nil, nil)); !errors.Is(err, os.ErrPermission) || tree.Files != nil {
+		tree, err := Walk(context.Background(), src, true, NewFilter(nil, nil))
+		if !errors.Is(err, os.ErrPermission) || tree.Files != nil {
 			t.Errorf("listing %q refused: Walk = %+v, %v, want the error and nothing else", refused, tree, err)
+		}
+		var unlisted *DirError
+		if !errors.As(err, &unlisted) || unlisted.Dir != refused {
+			t.Errorf("listing %q refused: the error is %#v, want it to say which directory", refused, err)
+		}
+		if en, ja := err.Error(), i18n.Japanese.Error(err); en != want[0] || ja != want[1] {
+			t.Errorf("listing %q refused: %q and %q, want %q", refused, en, ja, want)
 		}
 	}
 }

@@ -41,7 +41,9 @@ func buildDestIndex(ctx context.Context, dst fsys.FS, dirs []string) (*destIndex
 	for _, dir := range dirs {
 		entries, err := dst.List(ctx, dir)
 		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
+			// A name the destination cannot hold is not there either. Making
+			// the directory is then what fails, for its own files alone.
+			if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrInvalid) {
 				idx.missing[dir] = true
 				continue
 			}

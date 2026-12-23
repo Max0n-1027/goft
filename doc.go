@@ -52,7 +52,8 @@ the source that include and exclude select, goft
 
 A file is therefore complete and verified by the time it appears under its own
 name, and a source file is deleted or moved only after that. A process that is
-killed leaves at most a temporary file, which a later attempt overwrites.
+killed leaves at most a temporary file, which a later attempt overwrites. A source
+file that changes while it is being read is not published, and stays where it is.
 
 A file that fails is tried again over a new connection, as retry says, unless
 the error would only repeat itself. It does not keep the others from being

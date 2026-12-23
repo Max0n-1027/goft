@@ -3,8 +3,7 @@
 package scan
 
 import (
-	"path"
-
+	"github.com/Max0n-1027/goft/internal/config"
 	"github.com/Max0n-1027/goft/internal/fsys"
 )
 
@@ -28,28 +27,11 @@ func (f *Filter) MatchFile(base string) bool {
 	if fsys.IsTempName(base) {
 		return false
 	}
-	if !f.matchAny(f.include, base, true) {
-		return false
-	}
-	return !f.matchAny(f.exclude, base, false)
+	return (len(f.include) == 0 || config.MatchesAny(f.include, base)) && !config.MatchesAny(f.exclude, base)
 }
 
 // MatchDir reports whether a directory should be descended into. Exclude
 // patterns prune whole subtrees; include patterns apply to files only.
 func (f *Filter) MatchDir(base string) bool {
-	return !f.matchAny(f.exclude, base, false)
-}
-
-func (f *Filter) matchAny(patterns []string, name string, emptyMatches bool) bool {
-	if len(patterns) == 0 {
-		return emptyMatches
-	}
-	for _, p := range patterns {
-		// The only error is a malformed pattern, which config.Validate has
-		// already refused.
-		if ok, err := path.Match(p, name); err == nil && ok {
-			return true
-		}
-	}
-	return false
+	return !config.MatchesAny(f.exclude, base)
 }

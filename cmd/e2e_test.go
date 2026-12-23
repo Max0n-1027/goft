@@ -661,3 +661,19 @@ log:
 		t.Errorf("the log should say the server could not be reached:\n%s", b)
 	}
 }
+
+func TestNothingIsSentWhenTheLogCannotBeWritten(t *testing.T) {
+	// The files went, and their sources with them, and nothing recorded it.
+	s := newScenario(t, "post_action: delete")
+	s.writeLocal("a.csv", "id\n")
+	s.edit("    log:\n", "    log:\n      path: "+filepath.Join(t.TempDir(), strings.Repeat("x", 300)+".log")+"\n")
+
+	var code int
+	stderr := captureFile(t, &os.Stderr, func() { code = s.send() })
+	if code != 2 || !strings.Contains(stderr, "cannot be written") {
+		t.Errorf("exit %d, want the run refused for its log:\n%s", code, stderr)
+	}
+	if s.readLocal("a.csv") != "id\n" {
+		t.Error("the source should still be there")
+	}
+}

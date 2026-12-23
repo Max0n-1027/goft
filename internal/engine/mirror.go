@@ -1,12 +1,13 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
 	"log/slog"
 	"path"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,6 +35,9 @@ type mirrorPlan struct {
 	// have, and dirs the directories that leaves empty, deepest first.
 	deletes []scan.File
 	dirs    []string
+	// unlisted is a directory on the receiving side that could not be listed,
+	// so that what is extraneous there is not known and nothing is deleted.
+	unlisted *scan.DirError
 	// refused is set when there are more files to delete than max_delete
 	// allows, so that none is deleted; recurring when the last cycle refused
 	// the same number.
@@ -48,7 +52,7 @@ func (m *mirrorPlan) pending() bool {
 	if m == nil || (m.refused && m.recurring) {
 		return false
 	}
-	return len(m.deletes) > 0 || len(m.dirs) > 0
+	return len(m.deletes) > 0 || len(m.dirs) > 0 || m.unlisted != nil
 }
 
 // mirrors reports whether the job compares the two sides before its plan is
@@ -92,7 +96,13 @@ func (e *Engine) planMirror(ctx context.Context, c *conn, tree scan.Tree, target
 	}
 
 	if e.cfg.DeleteExtraneous {
-		if m.deletes, m.dirs, err = e.findExtraneous(ctx, dst, tree); err != nil {
+		m.deletes, m.dirs, err = e.findExtraneous(ctx, dst, tree)
+		if errors.As(err, &m.unlisted) && !e.opts.DryRun && refusedAccess(err) {
+			// The files to send need not wait for this. A dry run has only
+			// what it finds out to show for itself, so there it is an error.
+			err = nil
+		}
+		if err != nil {
 			return nil, nil, err
 		}
 		e.noteRefusal(m)
@@ -196,13 +206,20 @@ func sameModTime(a, b time.Time) bool { return a.Unix() == b.Unix() }
 // filter, so a transfer interrupted on an earlier run is not mistaken for a
 // file of the destination's own.
 //
-// A destination that does not exist yet has nothing on it to delete.
+// A name that is a symbolic link on the sending side, or anything else goft does
+// not send, is one the source has: what is at or below it here stays. Whoever
+// put a link in the place of a file did not delete the file.
+//
+// A destination that does not exist yet has nothing on it to delete. That is
+// said only of the root: a directory below it was listed a moment ago, so a
+// server that says it is not there is refusing to show it.
 func (e *Engine) findExtraneous(ctx context.Context, dst fsys.FS, src scan.Tree) ([]scan.File, []string, error) {
 	have, err := scan.Walk(ctx, dst, e.cfg.Recursive, e.filter)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, nil
-	}
 	if err != nil {
+		var unlisted *scan.DirError
+		if errors.As(err, &unlisted) && unlisted.Dir == "" && errors.Is(err, fs.ErrNotExist) {
+			return nil, nil, nil
+		}
 		return nil, nil, err
 	}
 
@@ -219,14 +236,26 @@ func (e *Engine) findExtraneous(ctx context.Context, dst fsys.FS, src scan.Tree)
 	for _, d := range src.Dirs {
 		srcDirs[key(d)] = true
 	}
+	irregular := make(map[string]bool, len(src.Irregular))
+	for _, p := range src.Irregular {
+		irregular[key(p)] = true
+	}
+	kept := func(p string) bool {
+		for ; p != ""; p = fsys.Dir(p) {
+			if irregular[key(p)] {
+				return true
+			}
+		}
+		return false
+	}
 
 	var files []scan.File
 	for _, f := range have.Files {
-		if !srcFiles[key(f.Path)] {
+		if !srcFiles[key(f.Path)] && !kept(f.Path) {
 			files = append(files, f)
 		}
 	}
-	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
+	slices.SortFunc(files, func(a, b scan.File) int { return strings.Compare(a.Path, b.Path) })
 
 	// A directory the source does not have holds nothing the source has, so
 	// once its files are deleted it is empty unless something the walk left
@@ -239,7 +268,7 @@ func (e *Engine) findExtraneous(ctx context.Context, dst fsys.FS, src scan.Tree)
 	}
 	var dirs []string
 	for _, d := range have.Dirs {
-		if !srcDirs[key(d)] && !blocked[d] {
+		if !srcDirs[key(d)] && !blocked[d] && !kept(d) {
 			dirs = append(dirs, d)
 		}
 	}
@@ -247,15 +276,20 @@ func (e *Engine) findExtraneous(ctx context.Context, dst fsys.FS, src scan.Tree)
 	return files, dirs, nil
 }
 
+// refusedAccess reports whether err is a server's answer that something is not
+// there or not open to the job, rather than a failure to get an answer.
+func refusedAccess(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission)
+}
+
 // sortDeepestFirst orders directories so that each comes before its parent,
 // and otherwise by name.
 func sortDeepestFirst(dirs []string) {
-	sort.Slice(dirs, func(i, j int) bool {
-		di, dj := len(fsys.Segments(dirs[i])), len(fsys.Segments(dirs[j]))
-		if di != dj {
-			return di > dj
-		}
-		return dirs[i] < dirs[j]
+	slices.SortFunc(dirs, func(a, b string) int {
+		return cmp.Or(
+			cmp.Compare(len(fsys.Segments(b)), len(fsys.Segments(a))),
+			strings.Compare(a, b),
+		)
 	})
 }
 
@@ -283,7 +317,9 @@ func (e *Engine) noteRefusal(m *mirrorPlan) {
 // is reported and the rest carry on; the next cycle finds it again. Only a
 // run being stopped ends it early, and that comes back as the error.
 func (e *Engine) deleteExtraneous(ctx context.Context, c *conn, m *mirrorPlan, s *Summary) error {
-	if m == nil || (len(m.deletes) == 0 && len(m.dirs) == 0) {
+	if m.unlisted != nil {
+		e.reportDeletion(ctx, s, Deletion{Path: m.unlisted.Dir, Dir: true, Err: i18n.Errorf(
+			"nothing was deleted, because this directory could not be listed: %w", m.unlisted.Err)})
 		return nil
 	}
 	if m.refused {
@@ -328,30 +364,8 @@ func (e *Engine) deleteExtraneous(ctx context.Context, c *conn, m *mirrorPlan, s
 // rebuilt connection while the failure is worth another go. One that is
 // already gone has been deleted as far as anyone can tell.
 func (e *Engine) removeExtraneous(ctx context.Context, c *conn, name string) error {
-	for n := 1; ; n++ {
-		err := c.ensure()
-		if err == nil {
-			err = c.dst.Remove(ctx, name)
-			if errors.Is(err, fs.ErrNotExist) {
-				err = nil
-			}
-		}
-		if err == nil || n >= e.cfg.Retry.MaxAttempts || !Retryable(err) {
-			return err
-		}
-		c.invalidate()
-		wait := e.cfg.Retry.Wait(n)
-		e.log.Warn("retrying delete",
-			logging.KeyEvent, logging.EventDelete,
-			logging.KeyDst, e.destination(name),
-			logging.KeyAttempt, n+1,
-			"of", e.cfg.Retry.MaxAttempts,
-			"retry_in_ms", wait.Milliseconds(),
-			logging.KeyError, err.Error())
-		if !sleep(ctx, wait) {
-			return err
-		}
-	}
+	return e.retry(ctx, c, func() error { return removeIfThere(ctx, c.dst, name) },
+		"retrying delete", logging.KeyEvent, logging.EventDelete, logging.KeyDst, e.destination(name))
 }
 
 // reportDeletion folds one deletion into s, logs it and hands it to the

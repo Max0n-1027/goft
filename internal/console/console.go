@@ -114,14 +114,14 @@ func (c *Console) Plan(p engine.Plan) {
 		c.notable, c.headed = true, true
 		c.emit(c.p.Sprintf("goft %s  %s  (dry-run)", c.job, c.route()))
 		for _, f := range p.Files {
-			c.emit(fmt.Sprintf("  %s %10s", padRight(f.Path, 40), humanBytes(f.Size)))
+			c.emit(fmt.Sprintf("  %s %10s", padRight(Printable(f.Path), 40), humanBytes(f.Size)))
 		}
 		del := c.p.Text(i18n.N("delete"))
 		for _, f := range p.Deletes {
-			c.emit(fmt.Sprintf("  %s %10s  %s", padRight(f.Path, 40), humanBytes(f.Size), del))
+			c.emit(fmt.Sprintf("  %s %10s  %s", padRight(Printable(f.Path), 40), humanBytes(f.Size), del))
 		}
 		for _, d := range p.DeleteDirs {
-			c.emit(fmt.Sprintf("  %s %10s  %s", padRight(d+"/", 40), "", del))
+			c.emit(fmt.Sprintf("  %s %10s  %s", padRight(Printable(d)+"/", 40), "", del))
 		}
 		return
 	}
@@ -150,11 +150,11 @@ func (c *Console) Result(r engine.Result) {
 	status := c.paint(r)
 
 	line := fmt.Sprintf("[%*d/%d] %s %10s  %s %6.1fs",
-		digits, r.Index, r.Total, padRight(r.Path, 40), humanBytes(r.Bytes), status, r.Elapsed.Seconds())
+		digits, r.Index, r.Total, padRight(Printable(r.Path), 40), humanBytes(r.Bytes), status, r.Elapsed.Seconds())
 
 	switch {
 	case r.Err != nil:
-		line += "  " + c.p.Error(r.Err)
+		line += "  " + c.cause(r.Err)
 	case r.Reason != "":
 		line += "  " + c.reason(r.Reason)
 	}
@@ -189,7 +189,12 @@ func (c *Console) Deleted(d engine.Deletion) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	name, size := d.Path, humanBytes(d.Size)
+	if !c.headed {
+		// A directory that could not be listed is no part of the plan, which
+		// may then have had nothing in it.
+		c.header(c.total, 0)
+	}
+	name, size := Printable(d.Path), humanBytes(d.Size)
 	if d.Dir {
 		name, size = name+"/", ""
 	}
@@ -199,7 +204,7 @@ func (c *Console) Deleted(d engine.Deletion) {
 	marker := padRight("[-]", 2*digits+3)
 	line := fmt.Sprintf("%s %s %10s  ", marker, padRight(name, 40), size)
 	if d.Err != nil {
-		line += c.label(i18n.N("failed"), ansiRed) + "  " + c.p.Error(d.Err)
+		line += c.label(i18n.N("failed"), ansiRed) + "  " + c.cause(d.Err)
 	} else {
 		line += c.paintWord(c.p.Text(i18n.N("deleted")), ansiYellow)
 	}
@@ -218,7 +223,7 @@ func (c *Console) CycleError(err error) {
 	// Whatever the cycle had already reported — the header naming the files it
 	// found — is worth seeing alongside the reason it got no further, so the
 	// two go out together.
-	c.pending = append(c.pending, fmt.Sprintf("goft %s  %s", c.job, c.p.Error(err)))
+	c.pending = append(c.pending, fmt.Sprintf("goft %s  %s", c.job, c.cause(err)))
 	c.flush()
 }
 
@@ -312,6 +317,10 @@ func (c *Console) paint(r engine.Result) string {
 	}
 	return c.label(label, color)
 }
+
+// cause renders an error, which may quote a file's name or a server's reply, for
+// the end of a line.
+func (c *Console) cause(err error) string { return Printable(c.p.Error(err)) }
 
 // label renders a status word in its colour.
 func (c *Console) label(label, color string) string {

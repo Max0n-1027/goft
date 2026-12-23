@@ -20,6 +20,10 @@
 // A lock file is opened for writing, so it is refused when it is anything but
 // an ordinary file of its own: a symbolic or hard link planted at its name
 // would otherwise have goft overwrite whatever the link points at.
+//
+// Accounts that share a lock directory through a group, one its mode lets write
+// there, share the locks in it. In any other directory a lock is only for the
+// account that made it.
 package lock
 
 import (
@@ -85,6 +89,7 @@ func take(dir, name string, held error) (*Lock, error) {
 		_ = f.Close()
 		return nil, i18n.Errorf("lock %s: %w", path, err)
 	}
+	shareFile(f, dir)
 	if err := lockFile(f); err != nil {
 		holder := readHolder(f)
 		_ = f.Close()

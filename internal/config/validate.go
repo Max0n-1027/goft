@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -31,14 +32,15 @@ func (d Direction) Arrow() string {
 	return "->"
 }
 
-func oneOf[T ~string](v T, allowed ...T) bool {
-	for _, a := range allowed {
-		if v == a {
-			return true
-		}
-	}
-	return false
-}
+// The values each setting takes, in the order they are listed to the reader.
+var (
+	directions    = []Direction{DirSend, DirRecv}
+	protocols     = []Protocol{ProtocolFTP, ProtocolFTPS, ProtocolSFTP, ProtocolSMB, ProtocolLocal}
+	verifications = []Verify{VerifyHash, VerifyLength, VerifyNone}
+	onExistsModes = []OnExists{OnExistsSkip, OnExistsOverwrite, OnExistsUpdate}
+	postActions   = []PostAction{PostNone, PostDelete, PostMove}
+	rotations     = []Rotation{RotationSize, RotationDaily, RotationMonthly}
+)
 
 func quoted[T ~string](vals []T) string {
 	out := make([]string, len(vals))
@@ -87,9 +89,9 @@ func validateJob(j *Job, add addFunc) {
 	}
 	switch {
 	case j.Direction == "":
-		add(i18n.Errorf("direction is required (%s)", quoted([]Direction{DirSend, DirRecv})))
-	case !oneOf(j.Direction, DirSend, DirRecv):
-		add(i18n.Errorf("direction %q is invalid (%s)", j.Direction, quoted([]Direction{DirSend, DirRecv})))
+		add(i18n.Errorf("direction is required (%s)", quoted(directions)))
+	case !slices.Contains(directions, j.Direction):
+		add(i18n.Errorf("direction %q is invalid (%s)", j.Direction, quoted(directions)))
 	case j.Direction == DirRecv && j.PostAction == PostMove:
 		add(i18n.Errorf("post_action: move is only supported for send; use none or delete for recv"))
 	}
@@ -131,11 +133,10 @@ func validateRemote(c *Job, add addFunc) {
 
 	validateTLS(c, add)
 
-	protocols := []Protocol{ProtocolFTP, ProtocolFTPS, ProtocolSFTP, ProtocolSMB, ProtocolLocal}
 	switch {
 	case c.Remote.Protocol == "":
 		add(i18n.Errorf("remote.protocol is required (%s)", quoted(protocols)))
-	case !oneOf(c.Remote.Protocol, protocols...):
+	case !slices.Contains(protocols, c.Remote.Protocol):
 		add(i18n.Errorf("remote.protocol %q is invalid (%s)", c.Remote.Protocol, quoted(protocols)))
 	case c.Remote.Protocol == ProtocolSMB:
 		// The share is the one thing no credential store can supply.
@@ -235,14 +236,14 @@ func validateLocalRemote(c *Job, add addFunc) {
 }
 
 func validateTransfer(c *Job, add addFunc) {
-	if !oneOf(c.Verify, VerifyHash, VerifyLength, VerifyNone) {
-		add(i18n.Errorf("verify %q is invalid (%s)", c.Verify, quoted([]Verify{VerifyHash, VerifyLength, VerifyNone})))
+	if !slices.Contains(verifications, c.Verify) {
+		add(i18n.Errorf("verify %q is invalid (%s)", c.Verify, quoted(verifications)))
 	}
-	if !oneOf(c.OnExists, OnExistsSkip, OnExistsOverwrite, OnExistsUpdate) {
-		add(i18n.Errorf("on_exists %q is invalid (%s)", c.OnExists, quoted([]OnExists{OnExistsSkip, OnExistsOverwrite, OnExistsUpdate})))
+	if !slices.Contains(onExistsModes, c.OnExists) {
+		add(i18n.Errorf("on_exists %q is invalid (%s)", c.OnExists, quoted(onExistsModes)))
 	}
-	if !oneOf(c.PostAction, PostNone, PostDelete, PostMove) {
-		add(i18n.Errorf("post_action %q is invalid (%s)", c.PostAction, quoted([]PostAction{PostNone, PostDelete, PostMove})))
+	if !slices.Contains(postActions, c.PostAction) {
+		add(i18n.Errorf("post_action %q is invalid (%s)", c.PostAction, quoted(postActions)))
 	}
 
 	if c.PostAction == PostMove {
@@ -326,14 +327,14 @@ func validatePatterns(key string, patterns []string, add addFunc) {
 }
 
 func validateLog(l Log, key string, add addFunc) {
-	if !oneOf(l.Rotation, RotationSize, RotationDaily, RotationMonthly) {
-		add(i18n.Errorf("%s.rotation %q is invalid (%s)", key, l.Rotation, quoted([]Rotation{RotationSize, RotationDaily, RotationMonthly})))
+	if !slices.Contains(rotations, l.Rotation) {
+		add(i18n.Errorf("%s.rotation %q is invalid (%s)", key, l.Rotation, quoted(rotations)))
 	}
 	if _, err := ParseLevel(l.Level); err != nil {
 		add(i18n.Errorf("%s.level: %v", key, err))
 	}
 	for _, f := range l.Fields {
-		if !oneOf(strings.ToLower(strings.TrimSpace(f)), SelectableLogFields...) {
+		if !slices.Contains(SelectableLogFields, strings.ToLower(strings.TrimSpace(f))) {
 			add(i18n.Errorf("%s.fields: %q is not a field (%s)", key, f, strings.Join(SelectableLogFields, " | ")))
 		}
 	}
@@ -369,7 +370,17 @@ func Warnings(c *Job) []i18n.Message {
 	return w
 }
 
-// isInside reports whether child is parent or lives underneath it.
+// MatchesAny reports whether name, a base name, matches one of patterns.
+func MatchesAny(patterns []string, name string) bool {
+	return slices.ContainsFunc(patterns, func(p string) bool {
+		// The only error is a malformed pattern, which Validate refuses.
+		ok, err := path.Match(p, name)
+		return err == nil && ok
+	})
+}
+
+// isInside reports whether child is parent or lives underneath it, comparing
+// names as file names are compared on this machine.
 func isInside(parent, child string) (bool, error) {
 	if parent == "" || child == "" {
 		return false, nil
@@ -382,10 +393,26 @@ func isInside(parent, child string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	rel, err := filepath.Rel(ap, ac)
+	rel, err := filepath.Rel(PathKey(ap), PathKey(ac))
 	if err != nil {
 		// Different volumes on Windows: definitely not inside.
 		return false, nil
 	}
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)), nil
+}
+
+// namesBelow is the name of each directory on the way from parent to child,
+// and child's own, or false when child is not inside parent. It is empty when
+// they are the same.
+func namesBelow(parent, child string) ([]string, bool) {
+	if inside, err := isInside(parent, child); err != nil || !inside {
+		return nil, false
+	}
+	names := func(p string) []string {
+		if abs, err := filepath.Abs(p); err == nil {
+			p = abs
+		}
+		return strings.FieldsFunc(filepath.ToSlash(p), func(r rune) bool { return r == '/' })
+	}
+	return names(child)[len(names(parent)):], true
 }
