@@ -275,3 +275,10 @@ Run `goft -c goft.yaml jobs` with the new version before restarting the service.
 
 - a malformed pattern in `include` or `exclude`, which never matched anything;
 - a run whose log file another goft process is writing, which damaged the records of both. A job that is run by hand or by cron while the service, or another run, writes to the same file needs [a `log.path` of its own](logging.md#files-and-rotation).
+
+**From v0.5.3.** Settings that lose files or records are refused:
+
+- a log file among the files that a job deletes or moves;
+- a `move_to` in a directory where another enabled job has `delete_extraneous`;
+- the same directory written in two cases, over `smb` or with `case_insensitive: true`, by jobs that [may not share it](#what-is-checked-at-startup);
+- a log file that cannot be written. Files used to be transferred without a record. `goft jobs` and `goft test` do not look at this: the job, or the service, says so and exits with 2 when it starts.
