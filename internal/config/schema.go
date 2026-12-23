@@ -313,7 +313,8 @@ func (r *reporter) path(base, rel []string) string {
 
 // condition describes, for a failure of a then, the if it depends on: the
 // setting it looks at and the values it is looking for, as in
-// "remote.protocol is smb". loc is the section the if is about.
+// "remote.protocol is smb", or only that it is there, as in "schedule is set".
+// loc is the section the if is about.
 func (r *reporter) condition(failed string, loc []string) i18n.Message {
 	ptr, ok := strings.CutPrefix(failed, schemaURL+"#")
 	if !ok {
@@ -340,6 +341,10 @@ func (r *reporter) condition(failed string, loc []string) i18n.Message {
 			_, setting := r.name(append(slices.Clip(loc), key))
 			return i18n.Msg("%s is %s", setting, strings.Join(values, " | "))
 		}
+	}
+	if keys, _ := cond["required"].([]any); len(props) == 0 && len(keys) == 1 {
+		_, setting := r.name(append(slices.Clip(loc), fmt.Sprint(keys[0])))
+		return i18n.Msg("%s is set", setting)
 	}
 	return i18n.Message{}
 }

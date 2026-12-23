@@ -78,7 +78,7 @@ goft -c goft.yaml --run-once invoice-upload --dry-run
 goft -c goft.yaml --run-once invoice-upload
 ```
 
-Without `--run-once`, goft runs every enabled job and keeps watching until it is stopped:
+Without `--run-once`, goft runs every enabled job and keeps watching until it is stopped. A job with a `schedule`, such as `"0 2 * * 1-5"`, runs [at set times](docs/schedule.md) instead:
 
 ```bash
 goft -c goft.yaml
@@ -120,6 +120,7 @@ On Windows, the Credential Manager can supply the user name and password for any
 | [Configuration](docs/configuration.md) | Every setting with its default, how the file is found and checked, editor support, upgrading |
 | [Commands and output](docs/commands.md) | Commands, flags, exit status, what the console shows |
 | [Running as a service](docs/service.md) | systemd, Windows, locks, stopping |
+| [Running at set times](docs/schedule.md) | Cron expressions, and using cron, systemd timers or the Windows Task Scheduler |
 | [How a file is transferred](docs/transfer.md) | Which files are chosen, verification, renaming, retries |
 | [Keeping a copy in step](docs/sync.md) | `on_exists: update` and `delete_extraneous` |
 | [Connecting to a server](docs/connections.md) | Credentials, FTP, FTPS, SMB, local copies, timeouts, bandwidth |

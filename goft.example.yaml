@@ -104,6 +104,7 @@ jobs:
     # When to take them: once they have not changed for stable_duration.
     # stable_duration: 3s
     # poll_interval: 5s           # the pause between cycles of the service
+    # schedule: "0 2 * * 1-5"     # or run at set times: 2:00, Monday to Friday
 
     workers: 4                    # files at once, each on a connection of its own; default 1
 
@@ -167,5 +168,6 @@ jobs:
     on_exists: update             # send what is new or changed
     delete_extraneous: true       # delete what the source no longer has
     max_delete: 100               # but delete nothing if it would be more than this
+    schedule: "0 2 * * *"         # every day at 2:00; see docs/schedule.md
     log:
       path: /var/log/goft/master-mirror.log

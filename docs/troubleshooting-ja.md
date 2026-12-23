@@ -29,6 +29,8 @@ goft -c goft.yaml --run-once NAME --dry-run
 | `ロック …: permission denied（複数のアカウントでロックを共有するには…）` | 別のアカウントがロックファイルを作っている。[ロック](service-ja.md#ロック)を参照 |
 | `ログファイル … は、ジョブ … が … から削除・移動するファイルに含まれます` | ジョブがファイルを消すディレクトリにログがあり、パターンにも一致している。ログを別の場所に移すか、`exclude` で除外する |
 | `include: … はパターンとして正しくありません` | `[` に対応する `]` がないか、最後が `\` になっている。名前に含まれる `[` は `\[` と書く |
+| `schedule の "…" は使えません: …` | 続くメッセージに理由がある。[書き方](schedule-ja.md#書き方)を参照 |
+| `yaml: … found character that cannot start any token`、`did not find expected alphabetic or numeric character` | `@` や `*` で始まる `schedule` やパターンは、`"*/15 * * * *"` のように引用符で囲む |
 | `… は、goft が複数のジョブを動かすようになる前の形式のジョブファイルです` | [バージョンアップ](configuration-ja.md#バージョンアップ)を参照 |
 
 **Windows のサービスが、始まってもすぐに止まる。** 理由は「アプリケーション」のイベントログに、サービスのイベント 3 として書かれています。「システム」ログには終了コード 2 が「指定されたファイルが見つかりません。」と表示されますが、実際の原因とは関係ありません。よくある原因は、`path` のないログと、`binpath=` の相対パスです。
@@ -41,6 +43,7 @@ goft -c goft.yaml --run-once NAME --dry-run
 | 名前か、上のディレクトリが `exclude` に一致していないか | 既定では `*.tmp`、`*.part`、ドットで始まるすべての名前 |
 | サブディレクトリの中にないか | `recursive` は既定で無効 |
 | まだ変わり続けていないか | 最後に変わってから `stable_duration` が過ぎると対象になる。debug レベルの `scan complete` に、`found` と `settled` の数がある |
+| ジョブに `schedule` がないか | 決まった時刻にしか動かない。次の時刻は `goft jobs` で分かる。動かなかった回があれば、ログに `scheduled run missed` と出る |
 | 転送先に同じ名前のファイルがないか | `on_exists: skip` では、内容が違っていてもログに `already_exists` と出る |
 | 大きすぎないか | ログに `size_limit` と出る |
 | シンボリックリンクではないか | 転送するのは通常のファイルだけ |

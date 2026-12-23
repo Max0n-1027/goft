@@ -98,9 +98,12 @@ only to servers in known_hosts. ftps always verifies the server's certificate.
 # Running as a service
 
 Without --run-once, goft runs every enabled job side by side, each in cycles
-poll_interval apart. Either all of them start or none does. On Ctrl+C, SIGTERM
-or a stop from the Windows service manager, goft starts no new file, finishes
-those under way and exits.
+poll_interval apart. A job with a schedule, a cron expression such as
+"0 2 * * 1-5", runs at those times instead, by the machine's clock.
+
+Either all of them start or none does. On Ctrl+C, SIGTERM or a stop from the
+Windows service manager, goft starts no new file, finishes those under way and
+exits.
 
 A job is locked while it runs, and a log file while a process may write to it. A
 second process that tries to run the job, or to write to the file, is refused.

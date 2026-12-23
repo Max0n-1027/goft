@@ -20,6 +20,9 @@ const (
 	keyJobs     = "jobs"
 )
 
+// keySchedule is the one setting of a job that is looked for by its key.
+const keySchedule = "schedule"
+
 // singleJobKeys are settings a job file from before goft ran several jobs at
 // once had at its top level. Finding one there means a file in the old shape,
 // which deserves a better answer than "not a setting".
@@ -167,14 +170,20 @@ func decodeJobs(path string, raw any) ([]*Job, error) {
 	items, _ := raw.([]any)
 	jobs := make([]*Job, 0, len(items))
 	for _, item := range items {
+		section := item.(map[string]any)
 		v := viper.New()
 		jobDefaults(v)
-		if err := v.MergeConfigMap(item.(map[string]any)); err != nil {
+		if err := v.MergeConfigMap(section); err != nil {
 			return nil, i18n.Errorf("decode config %s: %w", path, err)
 		}
 		var j Job
 		if err := v.Unmarshal(&j); err != nil {
 			return nil, i18n.Errorf("decode config %s: %w", path, err)
+		}
+		// A ${NAME} that is set to nothing gets past the schema. Taken for a
+		// setting left out, it would have a nightly job run every few seconds.
+		if _, set := section[keySchedule]; set && strings.TrimSpace(j.Schedule) == "" {
+			return nil, i18n.Errorf("config %s: job %s: schedule must not be empty", path, j.Name)
 		}
 		j.SourceFile = path
 		resolvePaths(&j, filepath.Dir(path))

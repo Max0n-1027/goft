@@ -10,6 +10,7 @@ goft の概要、インストール方法、最初の転送までは [README](..
 - [サーバーへの接続](connections-ja.md): 資格情報の取り方、FTP、FTPS、SMB、ローカルのディレクトリ間のコピー、タイムアウト、帯域
 - [SFTP](sftp-ja.md): 鍵、ssh-agent、ホスト鍵、`~/.ssh/config`
 - [サービスとして動かす](service-ja.md): systemd、Windows、ロック、停止
+- [決まった時刻に動かす](schedule-ja.md): cron 式、cron、systemd timer、Windows のタスク スケジューラ
 
 ## 動作を理解する
 

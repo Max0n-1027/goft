@@ -13,6 +13,7 @@
 | `internal/config` | 設定の読み込み、検査、記録 |
 | `internal/engine` | 転送の周期。計画、ワーカー、再試行、削除 |
 | `internal/scan` | ファイルを選び、書き終わるのを待つ |
+| `internal/schedule` | cron 式を読み、次に動く時刻を求める |
 | `internal/fsys` | ローカルのディレクトリと全プロトコルに共通のファイルシステムのインターフェイス。資格情報、タイムアウト、帯域も扱う |
 | `internal/verify`、`internal/postact`、`internal/lock` | 検証、転送後の転送元の扱い、ジョブとログのロック |
 | `internal/logging`、`internal/console`、`internal/i18n` | JSON のログ、画面表示、翻訳 |

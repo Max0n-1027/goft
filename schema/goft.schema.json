@@ -160,6 +160,12 @@
             }
           ]
         },
+        "schedule": {
+          "description": "When the service runs the job, in place of poll_interval: a cron expression of five fields (minute, hour, day of the month, month, day of the week), or @hourly, @daily, @weekly, @monthly or @yearly. The times are those of this machine's clock.",
+          "type": "string",
+          "minLength": 1,
+          "examples": ["0 2 * * *", "*/15 9-17 * * MON-FRI", "@daily"]
+        },
         "poll_interval": {
           "description": "The pause between cycles while running as a service.",
           "default": "5s",
@@ -335,6 +341,16 @@
           },
           "then": {
             "required": ["move_to"]
+          }
+        },
+        {
+          "if": {
+            "required": ["schedule"]
+          },
+          "then": {
+            "properties": {
+              "poll_interval": false
+            }
           }
         }
       ],

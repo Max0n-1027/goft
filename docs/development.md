@@ -13,6 +13,7 @@ goft needs Go 1.25 or later and nothing else. It is pure Go, so it can be built 
 | `internal/config` | Reading, checking and describing the configuration |
 | `internal/engine` | The transfer cycle: planning, workers, retries, deleting |
 | `internal/scan` | Choosing files and waiting until they are finished |
+| `internal/schedule` | Reading cron expressions and finding the next run |
 | `internal/fsys` | One file system interface over local directories and every protocol, with credentials, timeouts and bandwidth |
 | `internal/verify`, `internal/postact`, `internal/lock` | Verification, what happens to the source afterwards, the locks on jobs and logs |
 | `internal/logging`, `internal/console`, `internal/i18n` | The JSON log, the console output, the translations |

@@ -126,11 +126,14 @@ Writing is tested by creating a directory called `.goft-test-<pid>` and removing
 ## Listing the jobs: `goft jobs`
 
 ```console
-NAME             DIRECTION  STATE     POLL  FROM -> TO
-invoice-upload   send       enabled   5s    /data/out/invoice -> sftp://invoice-sftp/upload/invoice
-report-download  recv       enabled   1m0s  ftp://report-ftp/outgoing -> /data/in/report
-invoice-archive  send       disabled  5s    /data/done/invoice -> /backup/invoice
+NAME             DIRECTION  STATE     SCHEDULE     NEXT RUN          FROM -> TO
+invoice-upload   send       enabled   5s           -                 /data/out/invoice -> sftp://invoice-sftp/upload/invoice
+report-download  recv       enabled   1m0s         -                 ftp://report-ftp/outgoing -> /data/in/report
+report-upload    send       enabled   0 2 * * 1-5  2026-12-24 02:00  /data/out/report -> sftp://report-sftp/upload/report
+invoice-archive  send       disabled  5s           -                 /data/done/invoice -> /backup/invoice
 ```
+
+The service runs a job every `poll_interval`, or at the times its [`schedule`](schedule.md) gives. `NEXT RUN` is for the latter.
 
 ## Console output
 

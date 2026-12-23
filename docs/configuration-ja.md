@@ -95,6 +95,7 @@ jobs:
 | `max_file_size_mb` | `0` | この大きさ（MiB）を超えるファイルはスキップする。0 は無制限 |
 | `stable_duration` | `3s` | ファイルが変わらなくなってから対象にするまでの時間。0 にすると確認せず、警告を出す |
 | `poll_interval` | `5s` | サービスの周期と周期の間隔 |
+| `schedule` | なし | `poll_interval` ごとではなく、決まった時刻に動かす。`"0 2 * * 1-5"` のような cron 式で書く。[決まった時刻に動かす](schedule-ja.md)を参照 |
 | `workers` | `1` | 同時に転送するファイルの数。それぞれが別の接続を使う |
 
 ファイルの扱い（[詳細](transfer-ja.md)）:
@@ -205,6 +206,7 @@ goft: 設定 /etc/goft/goft.yaml に誤りがあります:
 
 - `local.path` が存在し、ディレクトリであること
 - `include` と `exclude` のパターンが、正しい形で書かれていること。たとえば `[a` は、`]` がないので誤りです
+- `schedule` が cron 式として正しく、該当する時刻があること
 - `post_action: move` は `send` のジョブだけにあり、`move_to` が `local.path` の外にあること
 - `remove_empty_dirs` は `post_action` が `delete` か `move` のときだけにあること
 - `on_exists: update` と `delete_extraneous` は `post_action: none` のときだけ、`max_delete` は `delete_extraneous` があるときだけにあること

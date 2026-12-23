@@ -16,6 +16,7 @@ import (
 	"github.com/Max0n-1027/goft/internal/fsys"
 	"github.com/Max0n-1027/goft/internal/logging"
 	"github.com/Max0n-1027/goft/internal/scan"
+	"github.com/Max0n-1027/goft/internal/schedule"
 )
 
 // Options wires an engine to a job and its outputs.
@@ -79,6 +80,8 @@ type Engine struct {
 	log    *slog.Logger
 	fields config.LogFieldSet
 	now    func() time.Time
+	// schedule is when cycles are due, or nil for a job that polls.
+	schedule *schedule.Schedule
 
 	// oversize remembers the files already reported as too large to send, so
 	// that the report is made once per file rather than once per cycle. Only
@@ -110,8 +113,13 @@ func New(opts Options) *Engine {
 	if log == nil {
 		log = slog.Default()
 	}
-	// A bad level cannot reach here: the configuration is validated first.
+	// Neither a bad level nor a bad schedule can reach here: the configuration
+	// is validated first.
 	level, _ := config.ParseLevel(opts.Job.Log.Level)
+	var due *schedule.Schedule
+	if opts.Job.Schedule != "" {
+		due, _ = schedule.Parse(opts.Job.Schedule)
+	}
 	return &Engine{
 		opts:     opts,
 		cfg:      opts.Job,
@@ -121,16 +129,21 @@ func New(opts Options) *Engine {
 		log:      log,
 		fields:   opts.Job.LogFields(level),
 		now:      now,
+		schedule: due,
 		oversize: map[string]scan.File{},
 	}
 }
 
-// Serve polls until ctx is cancelled.
+// Serve runs cycles until ctx is cancelled: when the job's schedule says so, or
+// for a job without one, poll_interval apart.
 //
 // The loop is deliberately serial: the next cycle only starts once the previous
 // one has finished, so a file being transferred can never be picked up a second
 // time and no in-flight bookkeeping is needed.
 func (e *Engine) Serve(ctx context.Context) error {
+	if e.schedule != nil {
+		return e.serveScheduled(ctx)
+	}
 	failures := 0
 	for {
 		_, err := e.RunOnce(ctx)
@@ -147,14 +160,7 @@ func (e *Engine) Serve(ctx context.Context) error {
 		if err != nil {
 			// A cycle that could not start at all is logged and tried again
 			// rather than killing the daemon.
-			e.log.Error("transfer cycle failed",
-				logging.KeyEvent, logging.EventSummary,
-				logging.KeyError, err.Error(),
-				"consecutive_failures", failures,
-				"retry_in_ms", wait.Milliseconds())
-			if e.opts.OnCycleError != nil {
-				e.opts.OnCycleError(err)
-			}
+			e.cycleFailed(err, failures, "retry_in_ms", wait.Milliseconds())
 		}
 
 		select {
@@ -162,6 +168,18 @@ func (e *Engine) Serve(ctx context.Context) error {
 			return nil
 		case <-time.After(wait):
 		}
+	}
+}
+
+// cycleFailed records a cycle that could not run at all, the failures-th in a
+// row, with attrs to say what happens next.
+func (e *Engine) cycleFailed(err error, failures int, attrs ...any) {
+	e.log.Error("transfer cycle failed", append([]any{
+		logging.KeyEvent, logging.EventSummary,
+		logging.KeyError, err.Error(),
+		"consecutive_failures", failures}, attrs...)...)
+	if e.opts.OnCycleError != nil {
+		e.opts.OnCycleError(err)
 	}
 }
 
@@ -252,7 +270,8 @@ func (e *Engine) RunOnce(ctx context.Context) (Summary, error) {
 
 	if len(targets) == 0 && !mirror.pending() {
 		// A job keeping a copy in step finds every file unchanged on most
-		// polls, which is no more news than an empty directory is.
+		// polls, which is no more news than an empty directory is. A scheduled
+		// run is: someone will want to know whether last night's took place.
 		attrs := []any{logging.KeyEvent, logging.EventScan}
 		s := Summary{Elapsed: e.now().Sub(start)}
 		if mirror != nil {
@@ -263,7 +282,11 @@ func (e *Engine) RunOnce(ctx context.Context) (Summary, error) {
 				_ = e.deleteExtraneous(ctx, first, mirror, &s)
 			}
 		}
-		e.log.Debug("nothing to transfer", attrs...)
+		level := slog.LevelDebug
+		if e.scheduled() {
+			level = slog.LevelInfo
+		}
+		e.log.Log(ctx, level, "nothing to transfer", attrs...)
 		if mirror != nil && e.opts.OnSummary != nil {
 			e.opts.OnSummary(s)
 		}
@@ -644,10 +667,12 @@ func (e *Engine) collect(ctx context.Context, src fsys.FS) (scan.Tree, []target,
 	files := tree.Files
 	stable := e.stab.Observe(files)
 
-	// A one-shot run has no previous cycle to compare against, so it observes
-	// twice with the settle duration in between. Nothing to wait for when there
-	// are no candidates, or when settling is switched off.
-	if e.opts.Single && e.cfg.StableDuration > 0 && len(files) > 0 {
+	// Where the next cycle is not a moment away, the files are observed twice
+	// with the settle duration in between. A one-shot run has no other cycle to
+	// compare with, and a scheduled one would leave what is new for the next
+	// run. There is nothing to wait for when every file has settled, as those
+	// have that were there at the last run and are still the same.
+	if (e.opts.Single || e.scheduled()) && len(stable) < len(files) {
 		if !sleep(ctx, e.cfg.StableDuration) {
 			return scan.Tree{}, nil, ctx.Err()
 		}

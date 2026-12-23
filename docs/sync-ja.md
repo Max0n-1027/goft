@@ -140,7 +140,7 @@ goft invoice-mirror  /data/out/invoice -> sftp://backup-sftp/backup/invoice  （
 3 件は変更なし
 ```
 
-サービスは、このような周期では画面にもログにも何も書きません。debug レベルのログには書きます。
+サービスは、このような周期では画面にもログにも何も書きません。debug レベルのログと、[`schedule`](schedule-ja.md#ログ) のあるジョブのログには書きます。
 
 ## プロトコルごとの条件
 
