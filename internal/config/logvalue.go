@@ -23,13 +23,18 @@ func (c *Job) LogValue() slog.Value {
 		slog.Any("include", c.Include),
 		slog.Any("exclude", c.Exclude),
 		slog.Int64("max_file_size_mb", c.MaxFileSizeMB),
-		slog.String("poll_interval", c.PollInterval.String()),
+	}
+	if c.Schedule != "" {
+		attrs = append(attrs, slog.String("schedule", c.Schedule))
+	} else {
+		attrs = append(attrs, slog.String("poll_interval", c.PollInterval.String()))
+	}
+	attrs = append(attrs,
 		slog.String("stable_duration", c.StableDuration.String()),
 		slog.Int("workers", c.Workers),
 		slog.String("verify", string(c.Verify)),
 		slog.String("on_exists", string(c.OnExists)),
-		slog.String("post_action", string(c.PostAction)),
-	}
+		slog.String("post_action", string(c.PostAction)))
 	if c.MoveTo != "" {
 		attrs = append(attrs, slog.String("move_to", absPath(c.MoveTo)))
 	}

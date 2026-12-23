@@ -93,7 +93,7 @@ Its level is INFO for a file that was sent or skipped, WARN for the first `size_
 | `service could not start` | ERROR | `error` |
 | `resolved connection setting` | DEBUG | `field`, `value` and its `source` |
 | `scan complete` | DEBUG | `found` files, and how many had `settled` |
-| `nothing to transfer` | DEBUG | A cycle with nothing to do |
+| `nothing to transfer` | DEBUG | A cycle with nothing to do. INFO for a job with a `schedule`. |
 | `transfer` | see above | The outcome of a file |
 | `retrying transfer` | WARN | An attempt failed. `attempt` is the one coming up, `of` the limit, `retry_in_ms` the wait, `error` the reason |
 | `step` | DEBUG | One step of a transfer: `step` is `mkdir`, `compare`, `recheck`, `write`, `verify`, `mtime`, `rename` or `postaction`, with its `duration_ms` |
@@ -105,13 +105,15 @@ Its level is INFO for a file that was sent or skipped, WARN for the first `size_
 | `cycle complete` | INFO | The summary |
 | `cycle interrupted` | WARN | The summary of a cycle that was stopped, with `not_started` |
 | `dry run complete` | INFO | The summary of a `--dry-run` |
-| `transfer cycle failed` | ERROR | A cycle of the service could not run. `error`, `consecutive_failures`, `retry_in_ms` |
+| `transfer cycle failed` | ERROR | A cycle of the service could not run. `error`, `consecutive_failures`, and `retry_in_ms` if it is tried again |
+| `waiting for the next run` | INFO | A job with a [`schedule`](schedule.md) waits. `next_run` is the time it runs next |
+| `scheduled run missed` | WARN | A run was left out. `due` is the time it was due, `late_ms` how long ago that was. Of several in a row, only the first is recorded |
 
 Warnings about the configuration and the connection are records of their own at WARN, with the warning as the message.
 
 A summary counts `files`, `succeeded`, `skipped`, `failed`, `bytes` sent and `duration_ms`. Where they apply it adds `dirs_removed`, `unchanged`, `deleted`, `deleted_dirs`, `delete_failed` and `delete_refused`.
 
-A cycle that finds nothing to do writes no summary, only DEBUG records, so an idle service does not fill its log.
+A cycle that finds nothing to do writes no summary, only DEBUG records, so an idle service does not fill its log. A job with a `schedule` records it at INFO, so that the log shows that the run took place.
 
 ## Levels
 

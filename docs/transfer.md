@@ -2,7 +2,7 @@
 
 [日本語](transfer-ja.md) · [Documentation](README.md)
 
-A cycle looks at the source, picks the files that are ready, transfers them and writes a summary. The service repeats it every `poll_interval`; `--run-once` does it once. Both directions work alike: the *source* is the local directory of a `send` job and the server of a `recv` job, and the *destination* is the other one.
+A cycle looks at the source, picks the files that are ready, transfers them and writes a summary. The service repeats it every `poll_interval`, or [at set times](schedule.md); `--run-once` does it once. Both directions work alike: the *source* is the local directory of a `send` job and the server of a `recv` job, and the *destination* is the other one.
 
 | Step | Settings |
 |---|---|
@@ -30,7 +30,7 @@ Setting `exclude` replaces the default list `["*.tmp", "*.part", ".*"]`, so repe
 A file is taken once its size and modification time have stayed the same for `stable_duration`. goft compares what it sees from one scan to the next. It does not trust the age of the modification time, since tools such as `cp -p` give a file an old time while still writing it.
 
 - **The service** takes a file at the first scan that has seen it unchanged for long enough. With the defaults that is 5 to 10 seconds after the last change.
-- **`--run-once`** looks twice, `stable_duration` apart.
+- **`--run-once`**, and a run at a set time, looks twice, `stable_duration` apart.
 
 If the program writing the files can pause for longer than `stable_duration`, choose a longer one. Better still, have it write under a name that `exclude` covers, such as `*.tmp`, and rename the file when it is done.
 

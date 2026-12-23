@@ -8,9 +8,9 @@
 
 **Starting is all or nothing.** If any enabled job cannot start, because another process is running it or its `ssh_config_file` cannot be read, none does, and goft exits with status 2. A server that cannot be reached is not such a case: the job starts and keeps trying.
 
-**Each job runs its own cycles.** A cycle looks for files, transfers them and ends; the next one begins `poll_interval` later. Cycles of one job never overlap, and a slow server holds up only its own job.
+**Each job runs its own cycles.** A cycle looks for files, transfers them and ends; the next one begins `poll_interval` later, or [at a set time](schedule.md) if the job has a `schedule`. Cycles of one job never overlap, and a slow server holds up only its own job.
 
-**A cycle that fails is tried again, more and more slowly.** When a whole cycle fails, for instance because the server is down, the pause doubles each time, up to 5 minutes, or `poll_interval` if that is longer. The first cycle that works brings it back to `poll_interval`.
+**A cycle that fails is tried again, more and more slowly.** When a whole cycle fails, for instance because the server is down, the pause doubles each time, up to 5 minutes, or `poll_interval` if that is longer. The first cycle that works brings it back to `poll_interval`. A job with a `schedule` [tries for an hour](schedule.md#how-a-scheduled-job-behaves).
 
 **Stopping finishes what has begun.** On Ctrl+C, SIGTERM or a stop from the Windows service manager, jobs start no new file, finish those under way and exit with status 0. A stalled connection is dropped after `io_timeout`, 5 minutes by default, so a stop can take that long, and longer for a large file under a `bandwidth_limit_mibs`. If the process is killed instead, a `.goft.tmp` file may stay at the destination; the file is sent again after the next start.
 

@@ -27,6 +27,8 @@ If that does not settle it, run the job with `--log-level debug` and read the [l
 | `lock ...: permission denied (accounts that share locks need ...)` | Another account made the lock file. See [Locks](service.md#locks). |
 | `log file ... is among the files job ... deletes or moves` | The log is in a directory that the job clears, and its patterns select it. Move the log, or leave it out with `exclude`. |
 | `include: ... is not a valid pattern` | A `[` without its `]`, or a `\` at the end. Write `\[` for a `[` in the name itself. |
+| `schedule "..." cannot be used: ...` | The message says what is wrong. See [Writing a schedule](schedule.md#writing-a-schedule). |
+| `yaml: ... found character that cannot start any token`, or `did not find expected alphabetic or numeric character` | A `schedule` or a pattern that starts with `@` or `*` needs quotes: `"*/15 * * * *"`. |
 | `... is a job file from before goft ran several jobs at once` | See [Upgrading](configuration.md#upgrading). |
 
 **The Windows service starts and stops again.** The reason is in the Application event log, as event 3 of the service. The System log only repeats status 2 as "The system cannot find the file specified", which has nothing to do with it. The usual reasons are a log without a `path` and a relative path in `binpath=`.
@@ -39,6 +41,7 @@ If that does not settle it, run the job with `--log-level debug` and read the [l
 | Does `exclude` match it, or a directory above it? | By default `*.tmp`, `*.part` and everything that starts with a dot |
 | Is it in a subdirectory? | `recursive` is off by default |
 | Is it still changing? | It is taken `stable_duration` after its last change. The debug record `scan complete` shows `found` and `settled`. |
+| Does the job have a `schedule`? | It runs only at its times. `goft jobs` shows the next one, and the log says `scheduled run missed` when one was left out. |
 | Is the name taken at the destination? | With `on_exists: skip` the log says `already_exists`, even if the contents differ |
 | Is it too large? | The log says `size_limit` |
 | Is it a symbolic link? | Only regular files are transferred |

@@ -486,6 +486,9 @@ type Job struct {
 	MaxFileSizeMB int64 `mapstructure:"max_file_size_mb"`
 	// PollInterval is the pause between cycles; it only affects the service.
 	PollInterval time.Duration `mapstructure:"poll_interval"`
+	// Schedule is a cron expression for when the service runs a cycle, in
+	// place of PollInterval. Empty means that the job goes by the interval.
+	Schedule string `mapstructure:"schedule"`
 	// StableDuration is how long a file's size and modification time must stay
 	// unchanged before it counts as finished being written.
 	StableDuration time.Duration `mapstructure:"stable_duration"`

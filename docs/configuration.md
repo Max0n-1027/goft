@@ -95,6 +95,7 @@ Which files take part ([details](transfer.md#choosing-files)):
 | `max_file_size_mb` | `0` | Skip files larger than this many MiB. 0 is no limit. |
 | `stable_duration` | `3s` | How long a file must stay unchanged before it is taken. 0 turns the check off, with a warning. |
 | `poll_interval` | `5s` | The pause between cycles of the service |
+| `schedule` | none | Run at set times instead of every `poll_interval`: a cron expression such as `"0 2 * * 1-5"`. See [Running at set times](schedule.md). |
 | `workers` | `1` | How many files to transfer at once. Each worker has its own connection. |
 
 What happens to each file ([details](transfer.md)):
@@ -205,6 +206,7 @@ line 17: job invoice-upload: log.level "INFO" is invalid (debug | info | warn | 
 
 - `local.path` exists and is a directory.
 - Every pattern in `include` and `exclude` is well formed. `[a` is not, since the `]` is missing.
+- `schedule` is a cron expression that comes due at some time.
 - `post_action: move` is on a `send` job, and `move_to` is outside `local.path`.
 - `remove_empty_dirs` comes with `post_action: delete` or `move`.
 - `on_exists: update` and `delete_extraneous` come with `post_action: none`, and `max_delete` with `delete_extraneous`.

@@ -126,11 +126,14 @@ goft invoice-upload  /data/out/invoice -> sftp://invoice-sftp/upload/invoice  �
 ## ジョブを一覧する: `goft jobs`
 
 ```console
-名前             方向  状態  間隔  転送元 -> 転送先
-invoice-upload   send  有効  5s    /data/out/invoice -> sftp://invoice-sftp/upload/invoice
-report-download  recv  有効  1m0s  ftp://report-ftp/outgoing -> /data/in/report
-invoice-archive  send  無効  5s    /data/done/invoice -> /backup/invoice
+名前             方向  状態  間隔・予定   次の実行          転送元 -> 転送先
+invoice-upload   send  有効  5s           -                 /data/out/invoice -> sftp://invoice-sftp/upload/invoice
+report-download  recv  有効  1m0s         -                 ftp://report-ftp/outgoing -> /data/in/report
+report-upload    send  有効  0 2 * * 1-5  2026-12-24 02:00  /data/out/report -> sftp://report-sftp/upload/report
+invoice-archive  send  無効  5s           -                 /data/done/invoice -> /backup/invoice
 ```
+
+サービスは、ジョブを `poll_interval` ごとか、[`schedule`](schedule-ja.md) の時刻に動かします。`次の実行` は後者の場合だけ表示します。
 
 ## 画面表示
 

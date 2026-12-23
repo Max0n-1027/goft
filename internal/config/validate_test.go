@@ -75,6 +75,8 @@ func TestValidateReportsEachMistakeInAJob(t *testing.T) {
 		{"negative size cap", func(j *Job) { j.MaxFileSizeMB = -1 }, "max_file_size_mb must be >= 0"},
 		{"no workers", func(j *Job) { j.Workers = 0 }, "workers must be >= 1"},
 		{"no poll interval", func(j *Job) { j.PollInterval = 0 }, "poll_interval must be > 0"},
+		{"schedule that is not one", func(j *Job) { j.Schedule = "0 2 * *" }, `schedule "0 2 * *" cannot be used: it has 4 fields`},
+		{"schedule that never comes", func(j *Job) { j.Schedule = "0 0 30 2 *" }, "there is no such date"},
 		{"negative stable duration", func(j *Job) { j.StableDuration = -time.Second }, "stable_duration must be >= 0"},
 		{"unknown rotation", func(j *Job) { j.Log.Rotation = "hourly" }, `log.rotation "hourly" is invalid`},
 		{"unknown level", func(j *Job) { j.Log.Level = "loud" }, "log.level:"},

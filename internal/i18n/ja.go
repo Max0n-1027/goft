@@ -29,9 +29,10 @@ var japanese = map[string]string{
 		"  goft schema > goft.schema.json",
 	"List the jobs in the configuration": "設定にあるジョブを一覧表示する",
 	"List the jobs in the configuration: each one's name, direction, whether the\n" +
-		"service runs it, how often it looks for files, and where it moves them from\n" +
-		"and to. The configuration is checked first, as the service would check it.": "設定にあるジョブを一覧表示します。名前・方向・サービスが動かすかどうか・ファイルを探す間隔・\n" +
-		"どこからどこへ転送するかを表示します。設定はサービスと同じように先に検査します。",
+		"service runs it, how often or when it does, when the next scheduled run is, and\n" +
+		"where it moves files from and to. The configuration is checked first, as the\n" +
+		"service would check it.": "設定にあるジョブを一覧表示します。名前・方向・サービスが動かすかどうか・動かす間隔か日時・\n" +
+		"予定の次の実行・どこからどこへ転送するかを表示します。設定はサービスと同じように先に検査します。",
 	"Check the configuration and each job's connection without transferring anything": "転送はせずに、設定と各ジョブの接続を確認する",
 	"Check the configuration and each job's connection without transferring anything.\n\n" +
 		"Each job is checked the way it uses each side: the side it takes files from\n" +
@@ -44,7 +45,8 @@ var japanese = map[string]string{
 	"NAME":       "名前",
 	"DIRECTION":  "方向",
 	"STATE":      "状態",
-	"POLL":       "間隔",
+	"SCHEDULE":   "間隔・予定",
+	"NEXT RUN":   "次の実行",
 	"FROM -> TO": "転送元 -> 転送先",
 	"enabled":    "有効",
 	"disabled":   "無効",
@@ -222,6 +224,7 @@ var japanese = map[string]string{
 	"%s is required when %s":                 "%[2]s のときは %[1]s が必須です",
 	"%s is not used when %s":                 "%[2]s のときは %[1]s を使いません",
 	"%s is %s":                               "%s が %s",
+	"%s is set":                              "%s が設定済み",
 	"%s must be %s, not %s":                  "%s は%sで書いてください（%sになっています）",
 	"%s must be %s, not %s: put the value in quotes":         "%s は%sで書いてください（%sになっています）。値を引用符で囲んでください",
 	"%s must be a duration such as 30s, 5m or 1h30m, not %s": "%s は 30s、5m、1h30m のような時間で書いてください（%s になっています）",
@@ -308,14 +311,22 @@ var japanese = map[string]string{
 	"remove_empty_dirs needs post_action delete or move: with none the source files stay where they are, so no directory ever becomes empty":                         "remove_empty_dirs には post_action の delete か move が必要です。none では送信元のファイルがその場に残るので、ディレクトリが空になることはありません",
 	"on_exists: update needs post_action none: it keeps a copy in step with its source, and a source deleted or moved once sent leaves nothing to keep in step with": "on_exists の update には post_action の none が必要です。update は送信元に合わせて複製を保つ設定で、送信後に送信元を削除・移動すると合わせる相手がなくなります",
 	"delete_extraneous needs post_action none: a source deleted or moved once sent would have its copy deleted on the next cycle":                                    "delete_extraneous には post_action の none が必要です。送信後に送信元を削除・移動すると、次の周期でその複製が削除されてしまいます",
-	"max_delete must be >= 0 (0 means no limit)":            "max_delete は 0 以上にしてください（0 で上限なし）",
-	"max_delete limits delete_extraneous, which is not set": "max_delete は delete_extraneous の上限ですが、delete_extraneous が設定されていません",
-	"retry.max_attempts must be >= 1 (1 disables retrying)": "retry.max_attempts は 1 以上にしてください（1 で再試行しない）",
-	"retry.interval must be >= 0":                           "retry.interval は 0 以上にしてください",
-	"retry.backoff must be >= 1":                            "retry.backoff は 1 以上にしてください",
-	"max_file_size_mb must be >= 0":                         "max_file_size_mb は 0 以上にしてください",
-	"workers must be >= 1":                                  "workers は 1 以上にしてください",
-	"poll_interval must be > 0":                             "poll_interval は 0 より大きくしてください",
+	"max_delete must be >= 0 (0 means no limit)":                                    "max_delete は 0 以上にしてください（0 で上限なし）",
+	"max_delete limits delete_extraneous, which is not set":                         "max_delete は delete_extraneous の上限ですが、delete_extraneous が設定されていません",
+	"retry.max_attempts must be >= 1 (1 disables retrying)":                         "retry.max_attempts は 1 以上にしてください（1 で再試行しない）",
+	"retry.interval must be >= 0":                                                   "retry.interval は 0 以上にしてください",
+	"retry.backoff must be >= 1":                                                    "retry.backoff は 1 以上にしてください",
+	"max_file_size_mb must be >= 0":                                                 "max_file_size_mb は 0 以上にしてください",
+	"workers must be >= 1":                                                          "workers は 1 以上にしてください",
+	"poll_interval must be > 0":                                                     "poll_interval は 0 より大きくしてください",
+	"config %s: job %s: schedule must not be empty":                                 "設定ファイル %s: ジョブ %s: schedule を空にはできません",
+	"schedule %q cannot be used: %w":                                                "schedule の %q は使えません: %w",
+	"it is empty":                                                                   "空です",
+	"a time zone cannot be given here: the times are those of this machine's clock": "ここではタイムゾーンを指定できません。時刻はこのマシンの時計のものです",
+	"it is not one of %s":                                                           "%s のどれでもありません",
+	"it has %d fields, not the five of a crontab: minute, hour, day of the month, month and day of the week":                                "項目が %d 個あります。crontab と同じ5個（分、時、日、月、曜日）で書いてください",
+	"the days of the week are 0 to 6, or SUN to SAT: Sunday is 0":                                                                           "曜日は 0 から 6 か、SUN から SAT で書いてください。日曜日は 0 です",
+	"there is no such date, so the job would never run":                                                                                     "該当する日付がないため、ジョブは一度も動きません",
 	"%s: %q is not a valid pattern: a set of characters is written [0-9], and \\ goes before a character that stands for itself, as in \\[": "%s: %q はパターンとして正しくありません。文字の集合は [0-9] のように書き、[ などをそのままの文字として使うときは \\[ のように前に \\ を付けてください",
 	"stable_duration must be >= 0":                                                                                                                 "stable_duration は 0 以上にしてください",
 	"post_action: move is only supported for send; use none or delete for recv":                                                                    "post_action の move は send でしか使えません。recv では none か delete を使ってください",

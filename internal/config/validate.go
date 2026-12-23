@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/Max0n-1027/goft/internal/i18n"
+	"github.com/Max0n-1027/goft/internal/schedule"
 )
 
 // Direction is the way a job moves files: send, from the local side to the
@@ -305,6 +306,11 @@ func validateScanning(c *Job, add addFunc) {
 	}
 	if c.PollInterval <= 0 {
 		add(i18n.Errorf("poll_interval must be > 0"))
+	}
+	if c.Schedule != "" {
+		if _, err := schedule.Parse(c.Schedule); err != nil {
+			add(i18n.Errorf("schedule %q cannot be used: %w", c.Schedule, err))
+		}
 	}
 	if c.StableDuration < 0 {
 		add(i18n.Errorf("stable_duration must be >= 0"))

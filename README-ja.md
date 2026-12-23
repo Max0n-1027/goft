@@ -78,7 +78,7 @@ goft -c goft.yaml --run-once invoice-upload --dry-run
 goft -c goft.yaml --run-once invoice-upload
 ```
 
-`--run-once` を付けなければ、有効なジョブをすべて動かし、止めるまで監視を続けます。
+`--run-once` を付けなければ、有効なジョブをすべて動かし、止めるまで監視を続けます。`"0 2 * * 1-5"` のような `schedule` を設定したジョブは、[決まった時刻](docs/schedule-ja.md)に動きます。
 
 ```bash
 goft -c goft.yaml
@@ -120,6 +120,7 @@ Windows では、どのサーバーのユーザー名とパスワードも資格
 | [設定](docs/configuration-ja.md) | 全設定と既定値、設定ファイルの探し方と検査、エディタでの検証、バージョンアップ |
 | [コマンドと出力](docs/commands-ja.md) | コマンド、フラグ、終了コード、画面の表示 |
 | [サービスとして動かす](docs/service-ja.md) | systemd、Windows、ロック、停止 |
+| [決まった時刻に動かす](docs/schedule-ja.md) | cron 式と、cron、systemd timer、Windows のタスク スケジューラの使い方 |
 | [ファイルが転送される流れ](docs/transfer-ja.md) | 対象の選び方、検証、名前の変更、再試行 |
 | [転送先を同じ状態に保つ](docs/sync-ja.md) | `on_exists: update` と `delete_extraneous` |
 | [サーバーへの接続](docs/connections-ja.md) | 資格情報、FTP、FTPS、SMB、ローカルのコピー、タイムアウト、帯域 |

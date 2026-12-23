@@ -140,7 +140,7 @@ goft invoice-mirror  /data/out/invoice -> sftp://backup-sftp/backup/invoice  (0 
 3 files unchanged
 ```
 
-The service stays quiet about such a cycle, on the console and in the log, unless the log is at debug level.
+The service stays quiet about such a cycle, on the console and in the log, unless the log is at debug level or the job has a [`schedule`](schedule.md#in-the-log).
 
 ## Requirements by protocol
 

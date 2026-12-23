@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -220,6 +221,27 @@ func TestJobsListsEveryJobInTheOrderConfigured(t *testing.T) {
 	}
 }
 
+func TestJobsShowsWhenAScheduledJobRunsNext(t *testing.T) {
+	f := newFleet(t)
+	f.writeFile("goft.yaml", strings.Replace(fleetMain, "poll_interval: 50ms", `schedule: "0 2 * * 1-5"`, 1))
+	f.writeFile("jobs.d/gamma.yaml", strings.Replace(fleetGamma, "poll_interval: 50ms", `schedule: "@daily"`, 1))
+
+	var out bytes.Buffer
+	now := time.Date(2026, time.December, 25, 2, 0, 0, 0, time.Local) // a Friday
+	cfg := f.config()
+	listJobs(&out, cfg, now)
+	for _, row := range []*regexp.Regexp{
+		regexp.MustCompile(`(?m)^alpha +send +\S+ +0 2 \* \* 1-5 +2026-12-28 02:00 +/?\S`),
+		regexp.MustCompile(`(?m)^beta +send +\S+ +50ms +- +/?\S`),
+		// The service does not run it, so there is no next time.
+		regexp.MustCompile(`(?m)^gamma +send +\S+ +@daily +- +/?\S`),
+	} {
+		if !row.MatchString(out.String()) {
+			t.Errorf("no row matches %s:\n%s", row, &out)
+		}
+	}
+}
+
 func TestJobsRefusesAConfigurationTheServiceWouldRefuse(t *testing.T) {
 	f := newFleet(t)
 	// Two jobs called the same, which the service could not tell apart.
@@ -386,6 +408,45 @@ func TestTheServiceRunsEveryEnabledJobUntilStopped(t *testing.T) {
 		}
 		_ = l.Release()
 	}
+}
+
+// One job goes by the clock and the other by an interval, and neither gets in
+// the other's way.
+func TestTheServiceKeepsAScheduledJobWaiting(t *testing.T) {
+	f := newFleet(t)
+	// A time that has just passed is a day away, however slow the test is.
+	when := time.Now().Add(-2 * time.Minute)
+	f.writeFile("goft.yaml", strings.Replace(fleetMain, "poll_interval: 50ms", when.Format(`schedule: "4 15 * * *"`), 1))
+	f.drop("alpha", "a.csv")
+	f.drop("beta", "b.csv")
+
+	cfg := f.config()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- runService(ctx, cfg, nil) }()
+	eventually(t, "beta delivered its file", func() bool { return f.arrived("beta", "b.csv") })
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("the service stopped with %v", err)
+	}
+
+	if f.arrived("alpha", "a.csv") {
+		t.Error("a scheduled job ran when the service started")
+	}
+	jobs := records(t, f.readFile("jobs.log"))
+	next := schedule24h(when).Format(time.RFC3339)
+	if !has(jobs, map[string]any{"job": "alpha", "msg": "waiting for the next run", "next_run": next}) {
+		t.Errorf("jobs.log does not say that alpha waits for %s:\n%s", next, f.readFile("jobs.log"))
+	}
+	if !has(jobs, map[string]any{"job": "alpha", "msg": "stopped"}) {
+		t.Error("alpha did not stop with the service")
+	}
+}
+
+// schedule24h is the next day's time of the same hour and minute as t.
+func schedule24h(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day()+1, t.Hour(), t.Minute(), 0, 0, t.Location())
 }
 
 func TestTheServiceStartsNoJobUnlessEveryJobCanStart(t *testing.T) {

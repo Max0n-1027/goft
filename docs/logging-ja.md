@@ -93,7 +93,7 @@ goft はログを JSON Lines で書きます。1行が1つの JSON オブジェ�
 | `service could not start` | ERROR | `error` |
 | `resolved connection setting` | DEBUG | `field`、`value` と、その出どころの `source` |
 | `scan complete` | DEBUG | 見つけた数 `found` と、書き終わっていた数 `settled` |
-| `nothing to transfer` | DEBUG | することのなかった周期 |
+| `nothing to transfer` | DEBUG | することのなかった周期。`schedule` のあるジョブでは INFO |
 | `transfer` | 上を参照 | ファイルの結果 |
 | `retrying transfer` | WARN | 試行が失敗した。`attempt` は次が何回目か、`of` は上限、`retry_in_ms` は待ち時間、`error` は理由 |
 | `step` | DEBUG | 転送の1つの手順。`step` は `mkdir`・`compare`・`recheck`・`write`・`verify`・`mtime`・`rename`・`postaction` のどれか。`duration_ms` を持つ |
@@ -105,13 +105,15 @@ goft はログを JSON Lines で書きます。1行が1つの JSON オブジェ�
 | `cycle complete` | INFO | まとめ |
 | `cycle interrupted` | WARN | 途中で止めた周期のまとめ。`not_started` を持つ |
 | `dry run complete` | INFO | `--dry-run` のまとめ |
-| `transfer cycle failed` | ERROR | サービスの周期を実行できなかった。`error`、`consecutive_failures`、`retry_in_ms` |
+| `transfer cycle failed` | ERROR | サービスの周期を実行できなかった。`error`、`consecutive_failures` と、もう一度試すなら `retry_in_ms` |
+| `waiting for the next run` | INFO | [`schedule`](schedule-ja.md) のあるジョブが待っている。`next_run` は次に動く時刻 |
+| `scheduled run missed` | WARN | 予定の回を実行しなかった。`due` は予定の時刻、`late_ms` はそれから過ぎた時間。続けて逃したときは、最初の回だけを記録する |
 
 設定や接続についての警告は、それぞれ1つのレコードとして WARN で書きます。`msg` が警告の文章そのものになります。
 
 まとめは、`files`・`succeeded`・`skipped`・`failed` の数、送った `bytes`、`duration_ms` を持ちます。必要に応じて、`dirs_removed`・`unchanged`・`deleted`・`deleted_dirs`・`delete_failed`・`delete_refused` が加わります。
 
-することがなかった周期は、まとめを書かず、DEBUG のレコードだけを書きます。待っているだけのサービスがログを増やすことはありません。
+することがなかった周期は、まとめを書かず、DEBUG のレコードだけを書きます。待っているだけのサービスがログを増やすことはありません。`schedule` のあるジョブでは、その回が動いたことが分かるように INFO で書きます。
 
 ## レベル
 

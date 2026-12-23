@@ -10,6 +10,7 @@ Start with the [README](../README.md) for what goft is, how to install it and a 
 - [Connecting to a server](connections.md): where credentials come from, FTP, FTPS, SMB, copying between local directories, timeouts, bandwidth
 - [SFTP](sftp.md): keys, ssh-agent, host keys, `~/.ssh/config`
 - [Running as a service](service.md): systemd, Windows, locks, stopping
+- [Running at set times](schedule.md): cron expressions, cron, systemd timers, the Windows Task Scheduler
 
 ## Understanding a run
 

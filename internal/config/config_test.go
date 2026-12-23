@@ -885,3 +885,59 @@ func TestValidateRejectsMalformedPatterns(t *testing.T) {
 		t.Errorf("validate() = %v, want well-formed patterns accepted", err)
 	}
 }
+
+const scheduledBody = `
+local:
+  path: /data
+remote:
+  protocol: sftp
+  host: example
+  path: /upload
+schedule: `
+
+func TestLoadReadsASchedule(t *testing.T) {
+	t.Setenv("GOFT_TEST_HOUR", "2")
+	j, err := loadJob(writeConfig(t, scheduledBody+`"0 ${GOFT_TEST_HOUR} * * 1-5"`+"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.Schedule != "0 2 * * 1-5" {
+		t.Errorf("Schedule = %q", j.Schedule)
+	}
+	// The record says when the job runs, and not an interval that it does not
+	// go by.
+	group := record(t, j)
+	if group["schedule"] != "0 2 * * 1-5" {
+		t.Errorf("schedule recorded as %v", group["schedule"])
+	}
+	if v, ok := group["poll_interval"]; ok {
+		t.Errorf("poll_interval recorded as %v for a job with a schedule", v)
+	}
+}
+
+// A schedule that comes out empty must not turn a nightly job into one that
+// runs every five seconds.
+func TestLoadRefusesAScheduleThatComesOutEmpty(t *testing.T) {
+	t.Setenv("GOFT_TEST_WHEN", "")
+	for _, value := range []string{"${GOFT_TEST_WHEN}", `"  "`} {
+		_, err := loadJob(writeConfig(t, scheduledBody+value+"\n"))
+		if err == nil || !strings.Contains(err.Error(), "schedule must not be empty") {
+			t.Errorf("schedule: %s: Load() = %v, want it refused", value, err)
+		}
+	}
+}
+
+func TestEveryScheduleTheSchemaShowsIsOneGoftTakes(t *testing.T) {
+	setting := node(t, schemaDoc(t), "definitions", "job", "properties", "schedule")
+	examples, _ := setting["examples"].([]any)
+	if len(examples) == 0 {
+		t.Fatal("the schema shows no examples of a schedule")
+	}
+	for _, e := range examples {
+		j := validJob(t.TempDir())
+		j.Schedule = e.(string)
+		if err := Validate(configOf(j)); err != nil {
+			t.Errorf("%v: %v", e, err)
+		}
+	}
+}
