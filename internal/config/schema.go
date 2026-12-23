@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"sort"
@@ -324,7 +325,7 @@ func (r *reporter) condition(failed string, loc []string) i18n.Message {
 	}
 	cond, _ := r.lookup(ptr[:i] + "/if").(map[string]any)
 	props, _ := cond["properties"].(map[string]any)
-	for _, key := range sortedKeys(props) {
+	for _, key := range slices.Sorted(maps.Keys(props)) {
 		test, _ := props[key].(map[string]any)
 		var values []string
 		if v, ok := test["const"]; ok {
@@ -359,7 +360,7 @@ func (r *reporter) properties(at string) []string {
 	}
 	section, _ := r.lookup(ptr).(map[string]any)
 	props, _ := section["properties"].(map[string]any)
-	return sortedKeys(props)
+	return slices.Sorted(maps.Keys(props))
 }
 
 // lookup resolves a JSON pointer within the schema document.
@@ -387,15 +388,6 @@ func (r *reporter) lookup(ptr string) any {
 		}
 	}
 	return v
-}
-
-func sortedKeys(m map[string]any) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // typeNames says what a setting must be, from the JSON types it may have.

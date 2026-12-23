@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWriteTruncatesAnExistingFile(t *testing.T) {
@@ -152,4 +153,45 @@ func TestSegments(t *testing.T) {
 func TestLocalConformance(t *testing.T) {
 	root := t.TempDir()
 	runFSConformance(t, func(t *testing.T) FS { return NewLocal(root) })
+}
+
+func TestAFileCopiedToAnotherVolumeKeepsItsModeAndTime(t *testing.T) {
+	// A rename keeps both, and which of the two a move turns out to be depends
+	// only on where the directories happen to be mounted.
+	from := filepath.Join(t.TempDir(), "salary.csv")
+	if err := os.WriteFile(from, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	when := time.Date(2020, time.May, 6, 7, 8, 9, 0, time.UTC)
+	for _, mode := range []fs.FileMode{0o600, 0o400, 0o664} {
+		if err := os.Chmod(from, mode); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(from, when, when); err != nil {
+			t.Fatal(err)
+		}
+		// Windows keeps only whether a file is read-only, so what to expect is
+		// what the original has rather than what it was given.
+		orig, err := os.Stat(from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		to := filepath.Join(t.TempDir(), "salary.csv")
+		if err := copyFile(from, to); err != nil {
+			t.Fatal(err)
+		}
+		fi, err := os.Stat(to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm() != orig.Mode().Perm() {
+			t.Errorf("mode = %v, want %v as before", fi.Mode().Perm(), orig.Mode().Perm())
+		}
+		if !fi.ModTime().Equal(when) {
+			t.Errorf("modification time = %v, want %v as before", fi.ModTime().UTC(), when)
+		}
+		if body, err := os.ReadFile(to); err != nil || string(body) != "secret" {
+			t.Errorf("content = %q, %v", body, err)
+		}
+	}
 }

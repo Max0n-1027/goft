@@ -23,6 +23,9 @@ If that does not settle it, run the job with `--log-level debug` and read the [l
 | `environment variables are not set: ...` | The configuration names `${NAME}`, and the service does not have it. With systemd, set it in the unit. |
 | `another goft process is running it (pid ...)` | The service, or another run, has the job. This goes for `--dry-run` too. Stop it first, or use `goft test`, which works alongside. |
 | `log file ...: another goft process is writing to it (pid ...)` | The service, or another run, writes to the same log file. If it is not `goft` started twice, give the job [a `log.path` of its own](logging.md#files-and-rotation). |
+| `log file ... cannot be written` | The account goft runs as may not write to the file or its directory. This also happens when another account wrote the file first: run the job [as the service's account](service.md#locks). |
+| `lock ...: permission denied (accounts that share locks need ...)` | Another account made the lock file. See [Locks](service.md#locks). |
+| `log file ... is among the files job ... deletes or moves` | The log is in a directory that the job clears, and its patterns select it. Move the log, or leave it out with `exclude`. |
 | `include: ... is not a valid pattern` | A `[` without its `]`, or a `\` at the end. Write `\[` for a `[` in the name itself. |
 | `... is a job file from before goft ran several jobs at once` | See [Upgrading](configuration.md#upgrading). |
 
@@ -43,6 +46,10 @@ If that does not settle it, run the job with `--log-level debug` and read the [l
 `the source changed while it was being transferred` means that the program writing the file pauses for longer than `stable_duration`. Choose a longer one.
 
 `... differ only in case` means that the destination cannot hold both files. Rename one.
+
+`the server listed ..., which is not the name of a file in a directory` means that the server gave a name such as `../a.csv` in a listing. goft uses nothing from such a listing, since the name could lead out of the destination directory. The server is faulty, or not to be trusted.
+
+`... cannot be named over ftp` means that the name contains a line break, which would end the FTP command. Rename the file, or use another protocol.
 
 ## A file is transferred again and again
 
@@ -92,7 +99,7 @@ del /s C:\upload\*.goft.tmp
 
 ## Leftover `.goft.tmp` files
 
-They belong to transfers that were cut off. goft overwrites them when it sends the same file again, and never transfers or deletes them otherwise. While no job is running they can be deleted.
+They belong to transfers that were cut off when goft was killed, or whose temporary file the server did not let goft delete; the log then says `could not remove temporary file`. goft overwrites them when it sends the same file again, and never transfers them. While no job is running they can be deleted.
 
 ## The console shows garbled text
 

@@ -119,7 +119,7 @@ send (write)  writable                                           OK
 | `recv (list)` | A `recv` job can list the source |
 | `recv (delete)` | With `post_action: delete`, a `recv` job can write to the source directory, which deleting takes |
 
-Writing is tested by creating a directory called `.goft-test-<pid>` and removing it again; `send (times)` uses an empty file. A destination that does not exist yet is not a failure: goft creates it on the first transfer, and tests its parent here.
+Writing is tested by creating a directory called `.goft-test-<pid>` and removing it again; `send (times)` uses an empty file. A destination that does not exist yet is not a failure: goft creates it on the first transfer, and here tests the nearest directory above it that does exist.
 
 `goft test` takes no lock and writes no log, so it can be used while the service is running.
 

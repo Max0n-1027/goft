@@ -44,13 +44,16 @@ After the transfers, goft deletes what the destination has and the source does n
 - files the job does not select, such as a `README.txt` with `include: ["*.csv"]`, and directories that `exclude` skips
 - everything in subdirectories, without `recursive`
 - the copy of a file that is still in the source but not being sent, because it is still changing or over `max_file_size_mb`
+- the copy of a file whose name is now a symbolic link in the source, or anything else that is not sent
 - goft's temporary files
 - a directory with anything left in it
 - `remote.path` itself (`local.path` for a `recv` job)
 
 A deletion that fails is retried like a transfer. If it still fails, `--run-once` exits with status 1.
 
-No other enabled job may write to the same directory, or to one inside it or around it, since each would delete the other's files. goft refuses such a configuration.
+If the server does not let goft list one of the subdirectories, nothing is deleted in that cycle, and the directory is reported as a deletion that failed. A dry run ends with the error. Leave it out with `exclude` if the job has no business there.
+
+The directory has to be this job's alone. goft refuses a configuration in which another enabled job writes to it, or to one inside it or around it, since each would delete the other's files. The same goes for another job's `move_to`, and for a log file that this job would delete.
 
 ### Guarding against an empty source: `max_delete`
 

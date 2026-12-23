@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Max0n-1027/goft/internal/config"
+	"github.com/Max0n-1027/goft/internal/console"
 	"github.com/Max0n-1027/goft/internal/i18n"
 )
 
@@ -107,7 +108,7 @@ func Execute() int {
 	// A command line cobra could not parse never reached the point where the
 	// language is settled, so settle it now to report the error in it.
 	_ = applyLanguage()
-	fmt.Fprintln(os.Stderr, "goft: "+tr.Error(err))
+	fmt.Fprintln(os.Stderr, "goft: "+console.PrintableLines(tr.Error(err)))
 
 	var ee *exitError
 	if errors.As(err, &ee) {

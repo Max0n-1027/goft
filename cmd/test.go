@@ -166,8 +166,9 @@ func testJob(ctx context.Context, j *config.Job, report reportFunc) bool {
 // times whether it could also give the files it writes a modification time.
 //
 // A destination that does not exist yet is the normal state before the first
-// transfer, so this is not treated as a failure: the parent directory is
-// probed instead, which is where the destination will be created.
+// transfer, so this is not treated as a failure: the nearest directory above it
+// that does exist is probed instead, which is where the destination will be
+// created. Probing the parent would create it, when that is missing as well.
 func checkSendDir(ctx context.Context, cfg config.Remote, remote fsys.FS, times bool, report reportFunc) bool {
 	probe := func(target fsys.FS, detail string) bool {
 		ok := probeWrite(ctx, target, checkSend, detail, report)
@@ -176,30 +177,31 @@ func checkSendDir(ctx context.Context, cfg config.Remote, remote fsys.FS, times 
 		}
 		return ok
 	}
+	refused := func(detail string) bool {
+		report(checkSend, detail, status(statusNG, ""))
+		return false
+	}
+
 	_, err := remote.List(ctx, "")
-	switch {
-	case err == nil:
+	if err == nil {
 		return probe(remote, tr.Text(i18n.N("writable")))
-	case !errors.Is(err, fs.ErrNotExist):
-		report(checkSend, tr.Error(err), status(statusNG, ""))
-		return false
 	}
-
-	parent := cfg
-	parent.Path = parentDir(cfg)
-	if parent.Path == cfg.Path {
-		report(checkSend, tr.Text(i18n.N("remote path does not exist and has no parent to check")), status(statusNG, ""))
-		return false
+	for at := cfg; errors.Is(err, fs.ErrNotExist); {
+		above := parentDir(at)
+		if above == at.Path {
+			return refused(tr.Text(i18n.N("remote path does not exist and has no parent to check")))
+		}
+		at.Path = above
+		dir, openErr := fsys.NewRemote(ctx, at)
+		if openErr != nil {
+			return refused(tr.Sprintf("cannot reach %s: %v", at.Path, openErr))
+		}
+		defer dir.Close()
+		if _, err = dir.List(ctx, ""); err == nil {
+			return probe(dir, tr.Sprintf("%s is writable; %s will be created on first transfer", at.Path, cfg.Path))
+		}
 	}
-
-	pfs, err := fsys.NewRemote(ctx, parent)
-	if err != nil {
-		report(checkSend, tr.Sprintf("cannot reach %s: %v", parent.Path, err), status(statusNG, ""))
-		return false
-	}
-	defer pfs.Close()
-
-	return probe(pfs, tr.Sprintf("%s is writable; %s will be created on first transfer", parent.Path, cfg.Path))
+	return refused(tr.Error(err))
 }
 
 // probeTime is the modification time probeModTime gives its file: in the

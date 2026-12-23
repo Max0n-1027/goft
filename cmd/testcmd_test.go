@@ -74,3 +74,39 @@ func TestTestCommandReportsAServerThatIsNotThere(t *testing.T) {
 		t.Errorf("exit %d, want the failed connection reported:\n%s", code, out)
 	}
 }
+
+func TestTestCommandLeavesNoDirectoryBehind(t *testing.T) {
+	// Several levels are missing. Probing the parent made the ones above it,
+	// and only the probe itself was taken away again.
+	top := t.TempDir()
+	dst := filepath.Join(top, "a", "b", "c")
+	p := &localPair{t: t, src: t.TempDir(), dst: dst}
+	p.cfgPath = p.config(p.src, dst, "")
+
+	out, code := testOutput(t, p.cfgPath)
+	if code != 0 || !strings.Contains(out, top+" is writable; "+dst+" will be created on first transfer") {
+		t.Errorf("exit %d, want the nearest directory that is there probed:\n%s", code, out)
+	}
+	if left, err := os.ReadDir(top); err != nil || len(left) != 0 {
+		t.Errorf("goft test left %v behind (%v)", left, err)
+	}
+
+	s := newScenario(t, "")
+	s.edit("path: "+s.remoteDir, "path: "+s.remoteDir+"/x/y/z")
+	out, code = testOutput(t, s.cfgPath)
+	if code != 0 || !strings.Contains(out, "will be created on first transfer") {
+		t.Errorf("exit %d over sftp, want the job accepted:\n%s", code, out)
+	}
+	if exists(t, filepath.Join(s.remoteDir, "x")) {
+		t.Error("goft test left a directory on the server")
+	}
+}
+
+func TestTestCommandShowsControlCharactersFromAServer(t *testing.T) {
+	s := newScenario(t, "")
+	// Between double quotes, where YAML reads \e, it reads the \U of C:\Users too.
+	s.edit("path: "+s.remoteDir, `path: "`+filepath.ToSlash(s.remoteDir)+`/up\e[2Jload"`)
+	if out, _ := testOutput(t, s.cfgPath); strings.Contains(out, "\x1b") || !strings.Contains(out, `\x1b[2J`) {
+		t.Errorf("want the escape sequence shown, not carried out:\n%q", out)
+	}
+}

@@ -853,3 +853,122 @@ func TestARetriedDeletionGivesUpWhenTheRunIsStopped(t *testing.T) {
 		t.Errorf("deletions = %+v, want old.csv failed without waiting an hour", rec.deletions)
 	}
 }
+
+func TestDeleteExtraneousKeepsTheCopyOfWhatBecameALink(t *testing.T) {
+	// goft sends no links, but the source still has the name: whoever moved the
+	// file elsewhere and left a link to it did not ask for the copy to go.
+	h := newHarness(t)
+	h.cfg.Recursive = true
+	h.cfg.DeleteExtraneous = true
+	h.write(h.dstDir, "report.csv", "the only copy there is")
+	h.write(h.dstDir, "archive/2025/a.csv", "copied before archive became a link")
+	h.write(h.dstDir, "reports.csv", "extraneous, and not below report.csv")
+	elsewhere := t.TempDir()
+	h.write(elsewhere, "real.csv", "x")
+	for name, target := range map[string]string{"report.csv": "real.csv", "archive": "."} {
+		if err := os.Symlink(filepath.Join(elsewhere, target), filepath.Join(h.srcDir, name)); err != nil {
+			t.Skipf("no symbolic links here: %v", err)
+		}
+	}
+
+	s := cycle(t, h.engine(&recorder{}, h.src, h.dst))
+
+	if s.Deleted != 1 || s.DeletedDirs != 0 || h.exists(h.dstDir, "reports.csv") {
+		t.Errorf("summary = %+v, want reports.csv alone deleted", s)
+	}
+	for _, kept := range []string{"report.csv", "archive/2025/a.csv"} {
+		if !h.exists(h.dstDir, kept) {
+			t.Errorf("%s was deleted, though the source has a link of that name", kept)
+		}
+	}
+}
+
+// unlistable answers for one directory as a server does that will not list it.
+type unlistable struct {
+	fsys.FS
+	dir string
+	err error
+}
+
+func (u unlistable) List(ctx context.Context, dir string) ([]fsys.Entry, error) {
+	if dir == u.dir {
+		return nil, u.err
+	}
+	return u.FS.List(ctx, dir)
+}
+
+func TestADirectoryThatCannotBeListedStopsTheDeletionAndSaysSo(t *testing.T) {
+	// FTP says 550 for a directory the account may not read as for one that is
+	// not there. It was taken for the destination not existing yet, so nothing
+	// was ever deleted and nothing was ever said.
+	for _, refusal := range []error{fs.ErrNotExist, fs.ErrPermission} {
+		h := newHarness(t)
+		h.cfg.Recursive = true
+		h.cfg.DeleteExtraneous = true
+		h.write(h.srcDir, "a.csv", "new")
+		h.write(h.dstDir, "old.csv", "old")
+		h.write(h.dstDir, "closed/x.csv", "x")
+		dst := unlistable{FS: h.dst, dir: "closed", err: fmt.Errorf("550: %w", refusal)}
+
+		rec := &recorder{}
+		s := cycle(t, h.engine(rec, h.src, dst))
+
+		if s.Succeeded != 1 || s.DeleteFailed != 1 || s.Deleted != 0 {
+			t.Errorf("%v: summary = %+v, want a.csv sent and one deletion failed", refusal, s)
+		}
+		if !h.exists(h.dstDir, "old.csv") {
+			t.Errorf("%v: old.csv was deleted without all of the destination known", refusal)
+		}
+		if len(rec.deletions) != 1 || rec.deletions[0].Path != "closed" || !errors.Is(rec.deletions[0].Err, refusal) {
+			t.Errorf("%v: deletions = %+v, want the directory named with the reason", refusal, rec.deletions)
+		}
+
+		// With nothing to send there is still something to report.
+		if s := cycle(t, h.engine(rec, h.src, dst)); s.DeleteFailed != 1 {
+			t.Errorf("%v: next summary = %+v, want it reported again", refusal, s)
+		}
+		// A dry run cannot say what would be deleted.
+		dry := h.engine(rec, h.src, dst, func(o *Options) { o.DryRun = true })
+		if _, err := dry.RunOnce(context.Background()); !errors.Is(err, refusal) {
+			t.Errorf("dry run = %v, want %v", err, refusal)
+		}
+	}
+}
+
+func TestADirectoryLostWithTheConnectionFailsTheCycle(t *testing.T) {
+	h := newHarness(t)
+	h.cfg.Recursive = true
+	h.cfg.DeleteExtraneous = true
+	h.write(h.dstDir, "sub/x.csv", "x")
+	dst := unlistable{FS: h.dst, dir: "sub", err: errLinkDown}
+	if _, err := h.engine(&recorder{}, h.src, dst).RunOnce(context.Background()); !errors.Is(err, errLinkDown) {
+		t.Errorf("RunOnce = %v, want the cycle failed", err)
+	}
+}
+
+func TestADirectoryTheDestinationCannotNameFailsOnlyItsFiles(t *testing.T) {
+	for _, onExists := range []config.OnExists{config.OnExistsSkip, config.OnExistsUpdate} {
+		h := newHarness(t)
+		h.cfg.Recursive = true
+		h.cfg.OnExists = onExists
+		h.write(h.srcDir, "bad/a.csv", "a")
+		h.write(h.srcDir, "b.csv", "b")
+		refused := fmt.Errorf("cannot be named: %w", fs.ErrInvalid)
+		dst := unnameable{unlistable{FS: h.dst, dir: "bad", err: refused}}
+
+		rec := &recorder{}
+		if s := cycle(t, h.engine(rec, h.src, dst)); s.Succeeded != 1 || s.Failed != 1 {
+			t.Errorf("%s: summary = %+v, want b.csv sent and bad/a.csv failed", onExists, s)
+		}
+	}
+}
+
+// unnameable refuses to make the directory it refuses to list.
+type unnameable struct{ unlistable }
+
+func (u unnameable) MkdirAll(ctx context.Context, dir string) error {
+	if dir == u.dir {
+		return u.err
+	}
+	return u.unlistable.MkdirAll(ctx, dir)
+}

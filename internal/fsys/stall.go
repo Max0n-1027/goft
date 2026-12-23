@@ -190,7 +190,17 @@ func (g *stallGuard) SetModTime(ctx context.Context, name string, t time.Time) e
 	return g.end(g.FS.SetModTime(ctx, name, t))
 }
 
+// closeLimit is how long a connection may take to be closed properly, unless
+// io_timeout is shorter. By then everything that was sent has been acknowledged,
+// so there is nothing left worth waiting longer for.
+const closeLimit = 10 * time.Second
+
 // Close implements FS.
+//
+// Every protocol says goodbye before it closes the connection, and waits for
+// the server to answer. A server that went silent while nothing was under way
+// is only met here, and would hold up the job, and goft itself on its way out,
+// for ever. So the connection is dropped when saying goodbye takes too long.
 func (g *stallGuard) Close() error {
 	g.mu.Lock()
 	if g.timer != nil {
@@ -198,6 +208,9 @@ func (g *stallGuard) Close() error {
 		g.timer = nil
 	}
 	g.mu.Unlock()
+
+	watch := time.AfterFunc(min(g.limit, closeLimit), g.drop)
+	defer watch.Stop()
 	return g.FS.Close()
 }
 

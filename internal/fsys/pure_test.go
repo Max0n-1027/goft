@@ -114,15 +114,18 @@ func TestRemotePathsAreRootedAndSlashSeparated(t *testing.T) {
 		{"smb", &smbFS{root: "upload/invoice"}, "upload/invoice/2026/a.csv"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var got string
+			var (
+				got string
+				err error
+			)
 			switch f := tc.fs.(type) {
 			case *ftpFS:
-				got = f.abs("2026/a.csv")
+				got, err = f.abs("2026/a.csv")
 			case *smbFS:
 				got = f.abs("2026/a.csv")
 			}
-			if got != tc.want {
-				t.Errorf("abs() = %q, want %q", got, tc.want)
+			if err != nil || got != tc.want {
+				t.Errorf("abs() = %q, %v; want %q", got, err, tc.want)
 			}
 		})
 	}

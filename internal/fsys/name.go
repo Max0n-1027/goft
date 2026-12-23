@@ -2,6 +2,8 @@ package fsys
 
 import (
 	"io/fs"
+	"os"
+	"path"
 	"strings"
 
 	"github.com/Max0n-1027/goft/internal/i18n"
@@ -94,4 +96,56 @@ func windowsNameProblem(elem string) i18n.Message {
 		return i18n.Msg("%q is a reserved device name, whatever extension follows it", base)
 	}
 	return i18n.Message{}
+}
+
+// joinRoot is the path on a server of name, given relative to root as every
+// [FS] name is.
+func joinRoot(root, name string) string {
+	if name == "" {
+		return root
+	}
+	return path.Join(root, name)
+}
+
+// checkListedName refuses a name from a server's listing that is not the name
+// of something in the directory listed.
+//
+// The name becomes part of a path on the receiving side. One that holds a
+// separator, or is the name of the directory above, would take a recv job out of
+// local.path, to write wherever the account goft runs as may write. No server in
+// order lists one, so the whole listing is refused rather than the one entry: a
+// server that sends it is broken or hostile, and a listing with an entry left
+// out would have delete_extraneous take the file for one the source lacks.
+//
+// A backslash is part of a name on every system but Windows, where
+// [checkStorableName] refuses it before anything is written.
+func checkListedName(name string) error {
+	if name == "" || name == "." || name == ".." || strings.Contains(name, "/") {
+		return i18n.Errorf("the server listed %q, which is not the name of a file in a directory; nothing it listed is used", name)
+	}
+	return nil
+}
+
+// entryOf is the listing entry for what a protocol describes the way the
+// operating system does.
+func entryOf(fi os.FileInfo) Entry {
+	return Entry{
+		Name:      fi.Name(),
+		Size:      fi.Size(),
+		ModTime:   fi.ModTime(),
+		IsDir:     fi.IsDir(),
+		IsRegular: fi.Mode().IsRegular(),
+	}
+}
+
+// listedEntries are the entries of a server's listing, each checked to be one.
+func listedEntries(infos []os.FileInfo) ([]Entry, error) {
+	out := make([]Entry, 0, len(infos))
+	for _, fi := range infos {
+		if err := checkListedName(fi.Name()); err != nil {
+			return nil, err
+		}
+		out = append(out, entryOf(fi))
+	}
+	return out, nil
 }

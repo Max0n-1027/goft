@@ -87,6 +87,42 @@ func TestAJobFileNamedInAnotherCaseIsReadOnce(t *testing.T) {
 	}
 }
 
+func TestJobFilesAreFoundBelowADirectoryNamedLikeAPattern(t *testing.T) {
+	// The wildcards are the ones written in job_files. What the directory of
+	// the main file is called is not up to whoever writes them there.
+	names := []string{"[prod]", "a[b"}
+	if runtime.GOOS != "windows" {
+		names = append(names, "what?", "all*", `back\slash`)
+	}
+	for _, name := range names {
+		dir := filepath.Join(t.TempDir(), name)
+		writeFile(t, dir, "jobs.d/a.yaml", "jobs:\n"+sendJob("a", "/a"))
+		writeFile(t, dir, "extra.yaml", "jobs:\n"+sendJob("x", "/x"))
+		main := writeFile(t, dir, "goft.yaml", "job_files: [jobs.d/*.yaml, extra.yaml]\n")
+		cfg, err := Load(main)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if len(cfg.Jobs) != 2 {
+			t.Errorf("%s: %d jobs, want the one a pattern finds and the one named", name, len(cfg.Jobs))
+		}
+
+		main = writeFile(t, dir, "goft.yaml", "job_files: missing.yaml\n")
+		if _, err := Load(main); err == nil || !strings.Contains(err.Error(), "missing.yaml") {
+			t.Errorf("%s: Load() = %v, want the missing file named", name, err)
+		}
+	}
+}
+
+func TestAMalformedJobFilesPatternIsShownAsWritten(t *testing.T) {
+	main := writeFile(t, t.TempDir(), "goft.yaml", "job_files: \"jobs.d/[a.yaml\"\n")
+	writeFile(t, filepath.Dir(main), "jobs.d/a.yaml", "jobs:\n"+sendJob("a", "/a"))
+	if _, err := Load(main); err == nil || !strings.Contains(err.Error(), `job_files "jobs.d/[a.yaml"`) {
+		t.Errorf("Load() = %v, want the pattern refused as it is written", err)
+	}
+}
+
 func TestAJobFileHoldsJobsAndNothingElse(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, "more.yaml", "service:\n  lock_dir: /x\njobs:\n"+sendJob("a", "/a"))

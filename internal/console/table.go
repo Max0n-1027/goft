@@ -17,12 +17,17 @@ type Table struct {
 	rows [][]string
 }
 
-// Row adds a row. Empty cells at its end are dropped.
+// Row adds a row. Empty cells at its end are dropped, and each is made
+// [Printable], since what goes in a table may come from a server.
 func (t *Table) Row(cells ...string) {
 	for len(cells) > 0 && cells[len(cells)-1] == "" {
 		cells = cells[:len(cells)-1]
 	}
-	t.rows = append(t.rows, cells)
+	row := make([]string, len(cells))
+	for i, cell := range cells {
+		row[i] = Printable(cell)
+	}
+	t.rows = append(t.rows, row)
 }
 
 // WriteTo writes the rows out, two spaces between columns, and forgets them,

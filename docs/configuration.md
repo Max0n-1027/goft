@@ -72,7 +72,7 @@ jobs:
 |---|---|---|
 | `service.log` | see [Log](#log) | The log of the service itself: starting, stopping, a start that failed |
 | `service.lock_dir` | see [Locks](service.md#locks) | The directory for the lock files that keep two processes from running one job or writing one log file |
-| `job_files` | none | One file name or a list of them. A pattern with `*`, `?` or `[` may match nothing; a plain name must exist. A file matched twice is read once. |
+| `job_files` | none | One file name or a list of them. A pattern with `*`, `?` or `[` may match nothing; a plain name must exist. Only what is written here counts as a pattern, not the directory it is resolved against. A file matched twice is read once. |
 | `jobs` | none | The list of jobs. At least one job is needed, here or in a job file. |
 
 ### Job
@@ -215,10 +215,12 @@ line 17: job invoice-upload: log.level "INFO" is invalid (debug | info | warn | 
 - two jobs with the same name, ignoring case;
 - two enabled jobs that take files from the same directory, or from one inside the other, when either deletes or moves its source files;
 - two enabled jobs that write to the same directory, or to one inside the other, when either has `delete_extraneous`;
+- a `move_to` in a directory where another enabled job has `delete_extraneous`, which would delete what was moved there;
+- a log file among the files that a job deletes or moves. Keep it elsewhere, or leave it out with `exclude`;
 - enabled jobs that pass files round in a loop;
 - a log file shared by jobs, or by a job and the service, with different rotation settings.
 
-A server is compared by the name in `host`, so goft does not notice that an alias and an address are the same machine.
+A server is compared by the name in `host`, so goft does not notice that an alias and an address are the same machine. Directories that differ only in case are the same one over `smb` and wherever `case_insensitive: true` is set.
 
 **Warnings** do not stop goft. They appear in the job's log and in `goft test`: `stable_duration: 0`, `insecure_skip_host_key_check`, `remove_empty_dirs` without `recursive`, and `delete_extraneous` without `max_delete`.
 
@@ -273,3 +275,10 @@ Run `goft -c goft.yaml jobs` with the new version before restarting the service.
 
 - a malformed pattern in `include` or `exclude`, which never matched anything;
 - a run whose log file another goft process is writing, which damaged the records of both. A job that is run by hand or by cron while the service, or another run, writes to the same file needs [a `log.path` of its own](logging.md#files-and-rotation).
+
+**From v0.5.3.** Settings that lose files or records are refused:
+
+- a log file among the files that a job deletes or moves;
+- a `move_to` in a directory where another enabled job has `delete_extraneous`;
+- the same directory written in two cases, over `smb` or with `case_insensitive: true`, by jobs that [may not share it](#what-is-checked-at-startup);
+- a log file that cannot be written. Files used to be transferred without a record. `goft jobs` and `goft test` do not look at this: the job, or the service, says so and exits with 2 when it starts.

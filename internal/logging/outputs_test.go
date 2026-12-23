@@ -105,6 +105,26 @@ func TestALogFileThatCannotBeCreatedIsAnError(t *testing.T) {
 	}
 }
 
+func TestALogFileThatCannotBeWrittenIsAnError(t *testing.T) {
+	// slog has nobody to tell of a record that could not be written, so a job
+	// would send, and delete, without leaving a trace. It is found out before
+	// anything is done.
+	locks := t.TempDir()
+	for _, rotation := range []config.Rotation{config.RotationSize, config.RotationDaily} {
+		// The directory is there and can be written to, but no file system
+		// takes a name this long, whoever asks.
+		l := sized(filepath.Join(t.TempDir(), strings.Repeat("x", 300)+".log"))
+		l.Rotation = rotation
+		// Asked twice, since the first refusal must not leave the file locked.
+		for range 2 {
+			_, err := New(Options{Log: l, Outputs: NewOutputs(locks, nil)})
+			if err == nil || !strings.Contains(err.Error(), "cannot be written") {
+				t.Errorf("%s: New() = %v, want the log refused", rotation, err)
+			}
+		}
+	}
+}
+
 func TestWithoutAFileTheLogGivesStdoutToTheConsole(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	o := NewOutputs(t.TempDir(), nil)

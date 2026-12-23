@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -61,7 +62,7 @@ func tags(v any) []string {
 
 func propertyNames(m map[string]any) []string {
 	props, _ := m["properties"].(map[string]any)
-	return sortedKeys(props)
+	return slices.Sorted(maps.Keys(props))
 }
 
 // TestTheSchemaNamesEverySettingAndNoOther keeps the schema and the code that

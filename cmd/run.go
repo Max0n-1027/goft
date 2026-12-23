@@ -24,8 +24,9 @@ import (
 //
 // Cancelling stops every job from starting anything new; a file already under
 // way is finished, so that a stop never leaves more than a temporary file
-// behind. One that has stalled is dropped after remote.io_timeout, which bounds
-// how long a stop can take.
+// behind. One that has stalled is dropped after remote.io_timeout, and so, after
+// ten seconds at most, is a connection the server does not let go of, which
+// bounds how long a stop can take.
 //
 // syscall.SIGTERM is defined on Windows as well, so this compiles everywhere
 // even though only os.Interrupt is ever delivered there.

@@ -15,15 +15,7 @@ import (
 	"github.com/Max0n-1027/goft/internal/config"
 )
 
-// Layouts used for date based rotation. Free-form layouts are deliberately not
-// accepted: a layout containing "/" or ":" would produce file names that are
-// illegal on Windows.
-const (
-	layoutDaily   = "2006-01-02"
-	layoutMonthly = "2006-01"
-)
-
-// Patterns matching what the layouts above produce, and the timestamp
+// Patterns matching the dates [config.Log.File] puts in a name, and the timestamp
 // lumberjack appends to a backup it rotated out for size.
 const (
 	stampDaily   = `\d{4}-\d{2}-\d{2}`
@@ -52,17 +44,13 @@ func newRotatingWriter(cfg config.Log, now func() time.Time) io.WriteCloser {
 		return lj(cfg.Path)
 	}
 
-	layout, stamp := layoutDaily, stampDaily
+	stamp := stampDaily
 	if cfg.Rotation == config.RotationMonthly {
-		layout, stamp = layoutMonthly, stampMonthly
+		stamp = stampMonthly
 	}
 	ext := filepath.Ext(cfg.Path)
 	base := strings.TrimSuffix(filepath.Base(cfg.Path), ext)
 	return &dateWriter{
-		dir:        filepath.Dir(cfg.Path),
-		base:       base,
-		ext:        ext,
-		layout:     layout,
 		generation: generationPattern(base, ext, stamp),
 		cfg:        cfg,
 		now:        now,
@@ -89,10 +77,6 @@ func generationPattern(base, ext, stamp string) *regexp.Regexp {
 // can no longer see yesterday's files as its own backups, so retention has to
 // be handled here.
 type dateWriter struct {
-	dir    string
-	base   string
-	ext    string
-	layout string
 	// generation recognises this writer's own files among everything else in
 	// the directory, which is what pruning is allowed to touch.
 	generation *regexp.Regexp
@@ -100,22 +84,22 @@ type dateWriter struct {
 	now        func() time.Time
 	new        func(name string) *lumberjack.Logger
 
-	mu    sync.Mutex
-	stamp string
-	cur   *lumberjack.Logger
+	mu sync.Mutex
+	// cur writes to file, which is the one for the date it was opened on.
+	cur  *lumberjack.Logger
+	file string
 }
 
 func (w *dateWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
-	stamp := w.now().Format(w.layout)
-	if w.cur == nil || stamp != w.stamp {
+	if file := w.cfg.File(w.now()); w.cur == nil || file != w.file {
 		if w.cur != nil {
 			_ = w.cur.Close()
 		}
-		w.stamp = stamp
-		w.cur = w.new(filepath.Join(w.dir, w.base+"-"+stamp+w.ext))
+		w.file = file
+		w.cur = w.new(file)
 		w.prune()
 	}
 	return w.cur.Write(p)
@@ -138,12 +122,11 @@ func (w *dateWriter) prune() {
 	if w.cfg.MaxBackups <= 0 && w.cfg.MaxAgeDays <= 0 {
 		return
 	}
-	entries, err := os.ReadDir(w.dir)
+	dir, active := filepath.Split(w.file)
+	entries, err := os.ReadDir(filepath.Clean(dir))
 	if err != nil {
 		return
 	}
-	active := w.base + "-" + w.stamp + w.ext
-
 	type candidate struct {
 		path string
 		mod  time.Time
@@ -161,7 +144,7 @@ func (w *dateWriter) prune() {
 		if err != nil {
 			continue
 		}
-		found = append(found, candidate{filepath.Join(w.dir, name), info.ModTime()})
+		found = append(found, candidate{filepath.Join(dir, name), info.ModTime()})
 	}
 
 	// Sorted by name rather than by timestamp: the date stamp is part of the

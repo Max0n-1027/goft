@@ -209,3 +209,25 @@ func TestHostKeyAlgorithmsFollowWhatIsKnown(t *testing.T) {
 		t.Errorf("no checking: algorithms = %v, want the defaults", got)
 	}
 }
+
+func TestRecordingAHostKeepsTheLastLineOfKnownHosts(t *testing.T) {
+	// A file edited by hand may end without a newline. The new entry then ran
+	// on from the last one, and the file could not be read at all afterwards.
+	path := filepath.Join(t.TempDir(), "known_hosts")
+	if err := os.WriteFile(path, []byte(knownhosts.Line([]string{"first.example.com"}, probeKey())), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	addr := &net.TCPAddr{IP: net.IPv4(10, 0, 0, 1), Port: 22}
+	if err := recordHostKey(path, "second.example.com:22", addr, probeKey()); err != nil {
+		t.Fatal(err)
+	}
+	check, err := knownhosts.New(path)
+	if err != nil {
+		t.Fatalf("known_hosts can no longer be read: %v", err)
+	}
+	for _, host := range []string{"first.example.com:22", "second.example.com:22"} {
+		if err := check(host, addr, probeKey()); err != nil {
+			t.Errorf("%s is not known afterwards: %v", host, err)
+		}
+	}
+}

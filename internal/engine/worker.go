@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"path"
 	"path/filepath"
+	"time"
 
 	"github.com/cespare/xxhash/v2"
 
@@ -37,7 +38,8 @@ func (e *Engine) attempt(ctx context.Context, c *conn, t target, idx *destIndex)
 			return res
 		}
 		c.invalidate()
-		if !e.pause(ctx, n, t.file.Path, res.Err) {
+		if !e.pause(ctx, n, res.Err, "retrying transfer",
+			logging.KeyEvent, logging.EventTransfer, logging.KeySrc, e.source(t.file.Path)) {
 			return res
 		}
 	}
@@ -51,20 +53,40 @@ func (e *Engine) tryOnce(ctx context.Context, c *conn, t target, idx *destIndex,
 			Outcome: Failed, Err: err,
 		}
 	}
+	e.removeLeftoversOf(ctx, c.dst, t.file.Path)
 	return e.transfer(ctx, c, t, idx, attempt)
 }
 
-// pause waits before the next attempt, and reports whether waiting completed
-// rather than the run being cancelled.
-func (e *Engine) pause(ctx context.Context, attempt int, path string, cause error) bool {
+// retry calls do, over c's connections, until it succeeds, fails in a way
+// another attempt would not change, or has been tried max_attempts times. The
+// connections are rebuilt in between, and one that cannot be rebuilt is an
+// attempt like any other. msg and attrs are for [Engine.pause].
+func (e *Engine) retry(ctx context.Context, c *conn, do func() error, msg string, attrs ...any) error {
+	for n := 1; ; n++ {
+		err := c.ensure()
+		if err == nil {
+			err = do()
+		}
+		if err == nil || n >= e.cfg.Retry.MaxAttempts || !Retryable(err) {
+			return err
+		}
+		c.invalidate()
+		if !e.pause(ctx, n, err, msg, attrs...) {
+			return err
+		}
+	}
+}
+
+// pause records why attempt failed, under msg and with attrs to say what it
+// was about, and waits before the next one. It reports whether waiting
+// completed rather than the run being stopped.
+func (e *Engine) pause(ctx context.Context, attempt int, cause error, msg string, attrs ...any) bool {
 	wait := e.cfg.Retry.Wait(attempt)
-	e.log.Warn("retrying transfer",
-		logging.KeyEvent, logging.EventTransfer,
-		logging.KeySrc, e.source(path),
+	e.log.Warn(msg, append(attrs,
 		logging.KeyAttempt, attempt+1,
 		"of", e.cfg.Retry.MaxAttempts,
 		"retry_in_ms", wait.Milliseconds(),
-		logging.KeyError, cause.Error())
+		logging.KeyError, cause.Error())...)
 
 	return sleep(ctx, wait)
 }
@@ -113,17 +135,7 @@ func (e *Engine) transfer(ctx context.Context, c *conn, t target, idx *destIndex
 		// as far as the source is concerned. The digests that settled it are
 		// recorded, because "not sent" needs its evidence as much as "sent".
 		res.SrcHash, res.DstHash, res.Hashed = cmp.SrcHash, cmp.DstHash, cmp.Hashed
-		if e.cfg.PostAction.ConsumesSource() {
-			// The comparison was made against the size the scan saw. A source
-			// that has grown or shrunk since is not the file that was compared.
-			if err := e.step(ctx, name, "recheck", func() error {
-				return e.sourceStill(ctx, c, name, fsys.FileInfo{Size: t.file.Size}, false)
-			}); err != nil {
-				res.postActionFailed = true
-				return fail(err)
-			}
-		}
-		if err := e.postAction(ctx, c, name); err != nil {
+		if err := e.postAction(ctx, c, t); err != nil {
 			res.postActionFailed = true
 			return fail(err)
 		}
@@ -131,43 +143,34 @@ func (e *Engine) transfer(ctx context.Context, c *conn, t target, idx *destIndex
 		return finish(res)
 	}
 
+	// Taken here unless the comparison above has already read the source.
+	if err := e.noteSource(ctx, c, &t); err != nil {
+		return fail(err)
+	}
 	tmp := fsys.TempName(name, attempt)
+	abandon := func(err error) Result {
+		e.discard(ctx, c.dst, name, tmp)
+		return fail(err)
+	}
+
 	sent, srcHash, err := e.upload(ctx, c, name, tmp)
 	if err != nil {
-		e.discard(ctx, c.dst, tmp)
-		return fail(err)
+		return abandon(err)
 	}
 	res.Bytes = sent
 	res.SrcHash, res.Hashed = srcHash, e.cfg.Verify == config.VerifyHash
 
 	// Verification compares what was read with what was written, so on its own
 	// it cannot notice a source whose writer was still at work: both sides hold
-	// the same bytes, just not all of the file. The size the scan settled on is
-	// the check that can.
+	// the same bytes, just not one version of the file. What can is comparing
+	// the size with the one the scan settled on, and the source as it is now
+	// with how it was before it was read, which also catches a file rewritten
+	// at the same size.
 	if sent != t.file.Size {
-		e.discard(ctx, c.dst, tmp)
-		return fail(i18n.Errorf("%w: %d bytes when it settled, %d read", ErrSourceChanged, t.file.Size, sent))
+		return abandon(i18n.Errorf("%w: %d bytes when it settled, %d read", ErrSourceChanged, t.file.Size, sent))
 	}
-
-	// When the source is about to be deleted or moved, it is also looked at
-	// once now and once more just before, so that a writer appending while the
-	// file was verified and published is caught before its data goes with the
-	// source. Both looks go through Stat, so their timestamps are comparable on
-	// every protocol, which a listing and a Stat are not on FTP.
-	var sentFrom fsys.FileInfo
-	if e.cfg.PostAction.ConsumesSource() {
-		err := e.step(ctx, name, "recheck", func() error {
-			var err error
-			sentFrom, err = c.src.Stat(ctx, name)
-			if err == nil && sentFrom.Size != sent {
-				err = i18n.Errorf("%w: %d bytes read, %d there now", ErrSourceChanged, sent, sentFrom.Size)
-			}
-			return err
-		})
-		if err != nil {
-			e.discard(ctx, c.dst, tmp)
-			return fail(err)
-		}
+	if err := e.step(ctx, name, "recheck", func() error { return e.sourceStill(ctx, c, t) }); err != nil {
+		return abandon(err)
 	}
 
 	var dstHash uint64
@@ -177,8 +180,7 @@ func (e *Engine) transfer(ctx context.Context, c *conn, t target, idx *destIndex
 		return err
 	})
 	if err != nil {
-		e.discard(ctx, c.dst, tmp)
-		return fail(err)
+		return abandon(err)
 	}
 	res.DstHash = dstHash
 
@@ -190,38 +192,28 @@ func (e *Engine) transfer(ctx context.Context, c *conn, t target, idx *destIndex
 			return c.dst.SetModTime(ctx, tmp, t.modTime)
 		})
 		if err != nil {
-			e.discard(ctx, c.dst, tmp)
-			return fail(err)
+			return abandon(err)
 		}
 	}
 
 	var skipped bool
 	err = e.step(ctx, name, "rename", func() error {
 		var err error
-		skipped, err = e.publish(ctx, c.dst, tmp, name)
+		skipped, err = e.publish(ctx, c.dst, name, attempt)
 		return err
 	})
 	if err != nil {
-		e.discard(ctx, c.dst, tmp)
-		return fail(err)
+		return abandon(err)
 	}
 	if skipped {
+		e.discard(ctx, c.dst, name, tmp)
 		res.Outcome, res.Reason = Skipped, ReasonAlreadyExists
 		return finish(res)
 	}
 
-	if e.cfg.PostAction.ConsumesSource() {
-		// The file has arrived, so this is not a transfer failure to retry:
-		// the source is left where it is, and the next cycle finds it changed.
-		if err := e.step(ctx, name, "recheck", func() error {
-			return e.sourceStill(ctx, c, name, sentFrom, true)
-		}); err != nil {
-			res.postActionFailed = true
-			return fail(err)
-		}
-	}
-
-	if err := e.postAction(ctx, c, name); err != nil {
+	// The file has arrived, so a failure from here on is not one to send it
+	// again for: the source is left where it is.
+	if err := e.postAction(ctx, c, t); err != nil {
 		res.postActionFailed = true
 		return fail(err)
 	}
@@ -264,6 +256,9 @@ func (e *Engine) decideExisting(ctx context.Context, c *conn, t *target, idx *de
 		return skipExisting, verify.Comparison{}, nil
 	}
 
+	if err := e.noteSource(ctx, c, t); err != nil {
+		return proceed, verify.Comparison{}, err
+	}
 	name := t.file.Path
 	var cmp verify.Comparison
 	err := e.step(ctx, name, "compare", func() error {
@@ -331,32 +326,69 @@ func (e *Engine) upload(ctx context.Context, c *conn, name, tmp string) (sent in
 	return sent, srcHash, err
 }
 
-// publish moves the verified temporary file onto its final name.
+// publish moves the verified temporary file of attempt onto its final name.
 //
 // The destination is checked once more here because the index is a snapshot
 // taken at the start of the cycle: another process may have created the file in
 // the meantime. Under on_exists: skip that file is left alone rather than
-// silently overwritten.
-func (e *Engine) publish(ctx context.Context, dst fsys.FS, tmp, name string) (skipped bool, err error) {
-	if e.cfg.OnExists == config.OnExistsSkip {
-		switch _, err := dst.Stat(ctx, name); {
-		case err == nil:
-			e.discard(ctx, dst, tmp)
-			return true, nil
-		case !errors.Is(err, fs.ErrNotExist):
-			return false, err
+// silently overwritten, and publish reports it as skipped, leaving the
+// temporary file to the caller.
+func (e *Engine) publish(ctx context.Context, dst fsys.FS, name string, attempt int) (skipped bool, err error) {
+	skip := e.cfg.OnExists == config.OnExistsSkip
+	if skip {
+		if taken, err := nameTaken(ctx, dst, name); err != nil || taken {
+			return taken, err
 		}
 	}
 	// Rename first: where the server replaces the target atomically there is
 	// never a moment with no file at all, and nothing is spent on a Remove for
 	// the common case of a name that is not taken.
-	err = dst.Rename(ctx, tmp, name)
-	if err == nil {
+	err = dst.Rename(ctx, fsys.TempName(name, attempt), name)
+	switch {
+	case err == nil:
+		return false, nil
+	case skip:
+		// The name may have been taken since the look above. Whoever has it
+		// keeps it.
+		if taken, statErr := nameTaken(ctx, dst, name); statErr == nil && taken {
+			return true, nil
+		}
+		return false, err
+	default:
+		return false, e.replace(ctx, dst, name, attempt, err)
+	}
+}
+
+// nameTaken reports whether there is something at name.
+func nameTaken(ctx context.Context, dst fsys.FS, name string) (bool, error) {
+	_, err := dst.Stat(ctx, name)
+	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
-	// Servers that refuse to rename onto an existing name need it cleared.
-	//
-	// Both reasons are reported when that does not work either. The rename says
+	return err == nil, err
+}
+
+// replace is publish for a server that refused the rename with refused, which
+// may be because it does not rename onto a name that is taken.
+//
+// Such a server needs the old file removed first, and one that refuses for
+// another reason, as when the account may not rename at all, would then be left
+// with neither file. So the temporary file is renamed to a name that is free
+// before anything is removed. A server that will not do that either keeps the
+// old file, and refused is the failure. The name is the one the next attempt
+// would write to, which nothing is using.
+func (e *Engine) replace(ctx context.Context, dst fsys.FS, name string, attempt int, refused error) error {
+	tmp, ready := fsys.TempName(name, attempt), fsys.TempName(name, attempt+1)
+	err := dst.Rename(ctx, tmp, ready)
+	if err != nil && dst.Remove(ctx, ready) == nil {
+		// Not free after all: a run that was killed had left a file there.
+		err = dst.Rename(ctx, tmp, ready)
+	}
+	if err != nil {
+		return refused
+	}
+
+	// Both reasons are reported when the way cannot be cleared. The rename says
 	// what was refused and the remove says why the way could not be cleared for
 	// it, and on a destination the job has lost the rights to they are
 	// different failures with the same wording. Reporting only the first sent
@@ -367,67 +399,93 @@ func (e *Engine) publish(ctx context.Context, dst fsys.FS, tmp, name string) (sk
 	// That is the wanted answer: this path is only reached on a server that
 	// will not rename onto a name that is taken, and it would refuse the same
 	// way on the next attempt.
-	if rmErr := dst.Remove(ctx, name); rmErr != nil && !errors.Is(rmErr, fs.ErrNotExist) {
-		return false, i18n.Errorf("%w (could not clear the destination first: %w)", err, rmErr)
+	err = dst.Remove(ctx, name)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		err = i18n.Errorf("%w (could not clear the destination first: %w)", refused, err)
+	} else {
+		err = dst.Rename(ctx, ready, name)
 	}
-	return false, dst.Rename(ctx, tmp, name)
+	if err != nil {
+		e.discard(ctx, dst, name, ready)
+	}
+	return err
 }
 
 // postAction tidies up the sending side once the file has arrived.
 //
 // It retries on its own rather than letting the caller repeat the transfer: the
 // file is already at the destination, so re-sending it would achieve nothing.
-func (e *Engine) postAction(ctx context.Context, c *conn, name string) error {
-	if e.cfg.PostAction == config.PostNone || e.cfg.PostAction == "" {
+// Before every attempt the source is looked at once more, so that a writer
+// adding to it while the file was verified and published, or while the last
+// attempt was waited out, is caught before its data goes with the source.
+func (e *Engine) postAction(ctx context.Context, c *conn, t target) error {
+	if !e.cfg.PostAction.ConsumesSource() {
 		return nil
 	}
-
-	var err error
-	for n := 1; ; n++ {
-		err = e.step(ctx, name, "postaction", func() error {
+	name := t.file.Path
+	return e.retry(ctx, c, func() error {
+		if err := e.step(ctx, name, "recheck", func() error { return e.sourceStill(ctx, c, t) }); err != nil {
+			return err
+		}
+		return e.step(ctx, name, "postaction", func() error {
 			return postact.Apply(ctx, e.cfg.PostAction, c.src, name, e.cfg.MoveTo)
 		})
-		if err == nil || n >= e.cfg.Retry.MaxAttempts || !Retryable(err) {
-			return err
-		}
-		// The sending side may be what went away, so rebuild it too.
-		c.invalidate()
-		if !e.pause(ctx, n, name, err) {
-			return err
-		}
-		if cerr := c.ensure(); cerr != nil {
-			return cerr
-		}
-	}
+	}, "retrying transfer", logging.KeyEvent, logging.EventTransfer, logging.KeySrc, e.source(name))
 }
 
-// sourceStill confirms the source is what it was when want was taken, just
-// before the post-transfer action would delete or move it.
+// noteSource records in t how the source is before any of it is read, unless
+// that is done, for [Engine.sourceStill] to compare with afterwards.
 //
-// The timestamp is compared only when want also came from Stat. A listing's
-// timestamp can be coarser than Stat's for the same unchanged file — FTP's LIST
-// against MLST — and comparing the two would report a change that never
+// Every look goes through Stat, so that their times are comparable on every
+// protocol. A listing's are not: FTP's LIST is coarser than its MLST for the
+// same unchanged file, and comparing the two would report a change that never
 // happened.
-func (e *Engine) sourceStill(ctx context.Context, c *conn, name string, want fsys.FileInfo, compareTime bool) error {
-	now, err := c.src.Stat(ctx, name)
-	if err != nil {
-		return err
+//
+// A job that leaves its source in place goes without the look where the server
+// cannot answer, as an FTP server without MLST and SIZE cannot. One that will
+// delete or move the source does not.
+func (e *Engine) noteSource(ctx context.Context, c *conn, t *target) error {
+	if t.before != nil {
+		return nil
 	}
-	if now.Size != want.Size || (compareTime && !now.ModTime.Equal(want.ModTime)) {
-		return i18n.Errorf("%w: it was modified after being sent, so it was left in place (%d bytes then, %d now)",
-			ErrSourceChanged, want.Size, now.Size)
+	info, err := c.src.Stat(ctx, t.file.Path)
+	switch {
+	case err != nil && e.cfg.PostAction.ConsumesSource():
+		return err
+	case err != nil:
+		return nil
+	case info.Size != t.file.Size:
+		return i18n.Errorf("%w: %d bytes when it settled, %d now", ErrSourceChanged, t.file.Size, info.Size)
+	}
+	t.before = &info
+	return nil
+}
+
+// sourceStill confirms that the source is what it was when noteSource looked:
+// the same size, last modified at the same time.
+func (e *Engine) sourceStill(ctx context.Context, c *conn, t target) error {
+	if t.before == nil {
+		return nil
+	}
+	now, err := c.src.Stat(ctx, t.file.Path)
+	switch {
+	case err != nil && e.cfg.PostAction.ConsumesSource():
+		return err
+	case err != nil:
+		return nil
+	case now.Size != t.before.Size || !now.ModTime.Equal(t.before.ModTime):
+		return i18n.Errorf("%w: %s before it was read, %s now", ErrSourceChanged, version(*t.before), version(now))
 	}
 	return nil
 }
 
-// discard removes a temporary file, reporting failure only at warn level: the
-// transfer result itself has already been decided by the caller.
-func (e *Engine) discard(ctx context.Context, dst fsys.FS, tmp string) {
-	if err := dst.Remove(ctx, tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		e.log.Warn("could not remove temporary file",
-			logging.KeyEvent, logging.EventTransfer,
-			logging.KeyDst, e.destination(tmp), logging.KeyError, err.Error())
+// version is what tells one version of a file from another, for a message. A
+// server that gives no modification time leaves the size alone to go by.
+func version(info fsys.FileInfo) i18n.Message {
+	if info.ModTime.IsZero() {
+		return i18n.Msg("%d bytes", info.Size)
 	}
+	return i18n.Msg("%d bytes modified at %s", info.Size, info.ModTime.Local().Format(time.RFC3339Nano))
 }
 
 // step runs one stage of a transfer, timing it for the debug breakdown.

@@ -135,17 +135,7 @@ func (s *smbFS) List(_ context.Context, dir string) ([]Entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Entry, 0, len(infos))
-	for _, fi := range infos {
-		out = append(out, Entry{
-			Name:      fi.Name(),
-			Size:      fi.Size(),
-			ModTime:   fi.ModTime(),
-			IsDir:     fi.IsDir(),
-			IsRegular: fi.Mode().IsRegular(),
-		})
-	}
-	return out, nil
+	return listedEntries(infos)
 }
 
 // Stat implements FS.

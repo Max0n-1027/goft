@@ -1,10 +1,11 @@
 package config
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/spf13/viper"
@@ -134,14 +135,8 @@ func checkOldFormat(path string, tree map[string]any) error {
 
 // checkJobFile refuses a job file that sets anything but jobs.
 func checkJobFile(path string, tree map[string]any) error {
-	var extra []string
-	for key := range tree {
-		if key != keyJobs {
-			extra = append(extra, key)
-		}
-	}
+	extra := slices.DeleteFunc(slices.Sorted(maps.Keys(tree)), func(key string) bool { return key == keyJobs })
 	if len(extra) > 0 {
-		sort.Strings(extra)
 		return i18n.Errorf("%s: a job file holds jobs and nothing else, but it sets %s",
 			path, strings.Join(extra, ", "))
 	}
@@ -192,7 +187,9 @@ func decodeJobs(path string, raw any) ([]*Job, error) {
 //
 // A pattern with wildcards may match nothing — a jobs.d directory with no job
 // in it yet is an ordinary state to be in — but a path written out in full
-// must exist, since naming a file that is not there is a mistake.
+// must exist, since naming a file that is not there is a mistake. Which of the
+// two it is depends on what is written, not on what the directory it is relative
+// to happens to be called.
 func jobFiles(main string, raw any) ([]string, error) {
 	// The schema has made sure job_files is one name, a list of them, or
 	// left out.
@@ -213,20 +210,20 @@ func jobFiles(main string, raw any) ([]string, error) {
 	seen := map[string]bool{PathKey(main): true}
 	var files []string
 	for _, pattern := range patterns {
-		pattern = under(base, pattern)
 		var matches []string
 		if strings.ContainsAny(pattern, "*?[") {
-			m, err := filepath.Glob(pattern)
+			m, err := filepath.Glob(under(literalPattern(base), pattern))
 			if err != nil {
 				return nil, i18n.Errorf("job_files %q: %w", pattern, err)
 			}
-			sort.Strings(m)
+			slices.Sort(m)
 			matches = m
 		} else {
-			if _, err := os.Stat(pattern); err != nil {
+			file := under(base, pattern)
+			if _, err := os.Stat(file); err != nil {
 				return nil, i18n.Errorf("job_files: %w", err)
 			}
-			matches = []string{pattern}
+			matches = []string{file}
 		}
 		for _, m := range matches {
 			if key := PathKey(m); !seen[key] {
@@ -236,6 +233,18 @@ func jobFiles(main string, raw any) ([]string, error) {
 		}
 	}
 	return files, nil
+}
+
+// literalPattern is a pattern for [filepath.Glob] that matches the directory
+// dir and nothing else, whatever characters are in its name.
+func literalPattern(dir string) string {
+	special := []string{"[", "[[]", "*", "[*]", "?", "[?]"}
+	if filepath.Separator != '\\' {
+		// Where it is not the separator, it is what escapes the others.
+		special = append(special, `\`, `\\`)
+	}
+	volume := filepath.VolumeName(dir)
+	return volume + strings.NewReplacer(special...).Replace(dir[len(volume):])
 }
 
 // resolvePaths makes a job's paths on this machine absolute, against the

@@ -22,6 +22,7 @@ import (
 	"net"
 	"os"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -59,6 +60,31 @@ type Plain struct {
 func StartPlain(t *testing.T, root string, p Plain) config.Remote {
 	t.Helper()
 	return start(t, &driver{root: root, required: ftpserver.ClearOrEncrypted, plain: p})
+}
+
+// Faults is what a server started by [StartFaulty] does wrong. Names are
+// absolute paths on the server, as "/a.csv".
+type Faults struct {
+	// RefuseRemove answers DELE and RMD of everything with 550, which is also
+	// what a server says of a file that is not there.
+	RefuseRemove bool
+	// RefuseList is a directory the server answers 550 for when asked to list
+	// it, although it is there.
+	RefuseList string
+	// CutDownload ends the first download after this many bytes, and says so
+	// only in the reply that follows the data. Zero cuts nothing.
+	CutDownload int64
+	// ListAs gives entries of a listing another name, by the name they have.
+	ListAs map[string]string
+}
+
+// StartFaulty is [StartPlain] with a server that goes wrong as f says.
+func StartFaulty(t *testing.T, root string, p Plain, f Faults) config.Remote {
+	t.Helper()
+	return start(t, &driver{
+		root: root, required: ftpserver.ClearOrEncrypted, plain: p,
+		faults: &f, cut: &atomic.Bool{},
+	})
 }
 
 // TLSMode is how a server started by [StartTLS] speaks TLS.
@@ -240,6 +266,10 @@ type driver struct {
 	lateTickets bool
 	// plain leaves features out; see [Plain].
 	plain Plain
+	// faults has the server go wrong, and cut notes that it has cut the one
+	// download it was to cut; see [Faults].
+	faults *Faults
+	cut    *atomic.Bool
 }
 
 func (d *driver) GetSettings() (*ftpserver.Settings, error) {
@@ -270,6 +300,9 @@ func (d *driver) AuthUser(_ ftpserver.ClientContext, user, pass string) (ftpserv
 	var fs afero.Fs = afero.NewBasePathFs(afero.NewOsFs(), d.root)
 	if d.writeDelay > 0 {
 		fs = slowFs{Fs: fs, delay: d.writeDelay}
+	}
+	if d.faults != nil {
+		fs = faultyFs{Fs: fs, faults: d.faults, cut: d.cut}
 	}
 	return fs, nil
 }

@@ -8,7 +8,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"path"
 	"path/filepath"
 	"strconv"
 	"sync"
@@ -245,16 +244,35 @@ func recordHostKey(path, hostname string, remote net.Addr, key ssh.PublicKey) er
 		return err
 	}
 
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o600)
+	line := knownhosts.Line([]string{knownhosts.Normalize(hostname)}, key)
+	if err := appendLine(path, line); err != nil {
+		return i18n.Errorf("record host key in %s: %w", path, err)
+	}
+	return nil
+}
+
+// appendLine adds a line to the file at path, creating it if need be. A last
+// line without a newline, as an editor may leave it, is given one first, so
+// that the two do not run together into a line that is neither.
+func appendLine(path, line string) error {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
-		return i18n.Errorf("record host key in %s: %w", path, err)
+		return err
 	}
-	line := knownhosts.Line([]string{knownhosts.Normalize(hostname)}, key) + "\n"
-	if _, err := f.WriteString(line); err != nil {
-		f.Close()
-		return i18n.Errorf("record host key in %s: %w", path, err)
+	fi, err := f.Stat()
+	if err == nil && fi.Size() > 0 {
+		last := make([]byte, 1)
+		if _, err = f.ReadAt(last, fi.Size()-1); last[0] != '\n' {
+			line = "\n" + line
+		}
 	}
-	return f.Close()
+	if err == nil {
+		_, err = f.WriteString(line + "\n")
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 // ensureKnownHosts creates an empty known_hosts, and its directory, when accept-new
@@ -273,12 +291,7 @@ func ensureKnownHosts(path string) error {
 	return f.Close()
 }
 
-func (s *sftpFS) abs(name string) string {
-	if name == "" {
-		return s.root
-	}
-	return path.Join(s.root, name)
-}
+func (s *sftpFS) abs(name string) string { return joinRoot(s.root, name) }
 
 // Describe implements FS.
 func (s *sftpFS) Describe() string { return s.desc }
@@ -294,17 +307,7 @@ func (s *sftpFS) List(_ context.Context, dir string) ([]Entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Entry, 0, len(infos))
-	for _, fi := range infos {
-		out = append(out, Entry{
-			Name:      fi.Name(),
-			Size:      fi.Size(),
-			ModTime:   fi.ModTime(),
-			IsDir:     fi.IsDir(),
-			IsRegular: fi.Mode().IsRegular(),
-		})
-	}
-	return out, nil
+	return listedEntries(infos)
 }
 
 // Stat implements FS.
