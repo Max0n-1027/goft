@@ -534,6 +534,9 @@ type Job struct {
 	// SourceFile is the file the job was read from, absolute. It is filled in
 	// by [Load] rather than read from the file.
 	SourceFile string
+	// written names the settings the file gives a value for, in full, as
+	// remote.port. The rest hold their defaults, or nothing.
+	written map[string]bool
 }
 
 // jobDefaults are applied to every key a job does not set.

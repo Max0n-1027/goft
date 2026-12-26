@@ -182,6 +182,9 @@ func sameValue(code, schema any) bool {
 	case int:
 		f, ok := schema.(float64)
 		return ok && float64(c) == f
+	case int64:
+		f, ok := schema.(float64)
+		return ok && float64(c) == f
 	case float64:
 		f, ok := schema.(float64)
 		return ok && c == f

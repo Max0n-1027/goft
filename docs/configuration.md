@@ -167,7 +167,7 @@ The same settings serve `service.log` and each job's `log`. [The log](logging.md
 
 ## What is checked at startup
 
-Every command that reads the configuration checks all of it, and one mistake stops goft before any job starts. `goft jobs` is the quickest way to check a file after editing it.
+Every command that reads the configuration checks all of it, and one mistake stops goft before any job starts. `goft jobs` is the quickest way to check a file after editing it, and [`goft jobs NAME`](commands.md#the-settings-of-a-job-goft-jobs-name) shows every setting a job then runs with, the defaults included.
 
 **1. Each file against the [JSON Schema](../schema/goft.schema.json).** Unknown settings, wrong types, values that are not among the choices, and missing required settings are reported together, with their line numbers. For this file:
 

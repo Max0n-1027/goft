@@ -9,7 +9,7 @@
 | `goft` | 有効なジョブをすべて、止めるまで動かす。[サービスとして動かす](service-ja.md)を参照 |
 | `goft --run-once NAME` | 1つのジョブを1周期だけ実行して終了する。繰り返し指定すると、その順に実行する |
 | `goft --dry-run` | 転送・削除する対象を一覧にするだけで、実際には何もしない。対象は `--run-once` で指定したジョブで、指定がなければ有効なジョブすべて |
-| `goft jobs` | 設定を検査し、ジョブの一覧を出す |
+| `goft jobs [NAME...]` | 設定を検査し、ジョブの一覧を出す。ジョブを指定すると、その設定を出す |
 | `goft test [NAME...]` | 設定を検査し、指定したジョブと同じ方法で接続する。指定がなければ有効なジョブすべて |
 | `goft schema` | 設定の JSON Schema を出力する |
 | `goft completion SHELL` | `bash`・`zsh`・`fish`・`powershell` 用の補完スクリプトを出力する。読み込み方は `goft completion SHELL --help` で分かる |
@@ -129,11 +129,68 @@ goft invoice-upload  /data/out/invoice -> sftp://invoice-sftp/upload/invoice  �
 名前             方向  状態  間隔・予定   次の実行          転送元 -> 転送先
 invoice-upload   send  有効  5s           -                 /data/out/invoice -> sftp://invoice-sftp/upload/invoice
 report-download  recv  有効  1m0s         -                 ftp://report-ftp/outgoing -> /data/in/report
-report-upload    send  有効  0 2 * * 1-5  2026-12-24 02:00  /data/out/report -> sftp://report-sftp/upload/report
+report-upload    send  有効  0 2 * * 1-5  2026-12-28 02:00  /data/out/report -> sftp://report-sftp/upload/report
 invoice-archive  send  無効  5s           -                 /data/done/invoice -> /backup/invoice
 ```
 
 サービスは、ジョブを `poll_interval` ごとか、[`schedule`](schedule-ja.md) の時刻に動かします。`次の実行` は後者の場合だけ表示します。
+
+### ジョブの設定を表示する: `goft jobs NAME`
+
+ジョブを1つ以上指定すると、そのジョブが実際に使う設定を表示します。無効なジョブも表示できます。次は `goft jobs report-upload` の出力です。
+
+```console
+jobs:
+  # /etc/goft/goft.yaml
+  # 次の実行: 2026-12-28 02:00
+  - name: report-upload
+    direction: send
+    enabled: true                          # 既定値
+    local:
+      path: /data/out/report
+    remote:
+      protocol: sftp
+      host: report-sftp
+      path: /upload/report
+      user: report
+      password: REDACTED
+      use_ssh_agent: true                  # 既定値
+      insecure_skip_host_key_check: false  # 既定値
+      use_ssh_config: true                 # 既定値
+      connect_timeout: 30s                 # 既定値
+      io_timeout: 5m0s                     # 既定値
+      bandwidth_limit_mibs: 0              # 既定値
+    recursive: false                       # 既定値
+    include: ['*']                         # 既定値
+    exclude: ['*.tmp', '*.part', .*]       # 既定値
+    max_file_size_mb: 0                    # 既定値
+    schedule: 0 2 * * 1-5
+    stable_duration: 3s                    # 既定値
+    workers: 1                             # 既定値
+    verify: hash                           # 既定値
+    on_exists: skip                        # 既定値
+    post_action: none                      # 既定値
+    remove_empty_dirs: false               # 既定値
+    delete_extraneous: false               # 既定値
+    max_delete: 0                          # 既定値
+    retry:
+      max_attempts: 3                      # 既定値
+      interval: 2s                         # 既定値
+      backoff: 2                           # 既定値
+    log:
+      level: info                          # 既定値
+      rotation: size                       # 既定値
+      max_size_mb: 100                     # 既定値
+      max_backups: 7                       # 既定値
+      max_age_days: 30                     # 既定値
+      compress: true                       # 既定値
+```
+
+- `jobs:` のすぐ下は、そのジョブを書いたファイルです。`schedule` のある有効なジョブでは、その下に次の実行時刻が出ます。
+- `# 既定値` は、ファイルに書かれていない設定です。`# --log-level` は、コマンドラインで指定したレベルです。
+- `${NAME}` は値に置き換えて、パスは絶対パスにして表示します。
+- パスワードとパスフレーズは `REDACTED` と表示します。それ以外は、そのまま設定ファイルに写せます。
+- 書かれておらず、決まった既定値もない設定は表示しません（`move_to` など）。`~/.ssh/config` など、接続するときに調べる値も表示しません。こちらは [`goft test`](#ジョブを確認する-goft-test) で確かめられます。
 
 ## 画面表示
 

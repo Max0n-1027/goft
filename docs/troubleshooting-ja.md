@@ -37,6 +37,8 @@ goft -c goft.yaml --run-once NAME --dry-run
 
 ## ファイルが転送されない
 
+ジョブが実際に使う設定は、既定値も含めて `goft jobs NAME` で確かめられます。
+
 | 確認すること | |
 |---|---|
 | 大文字小文字も含めて、名前が `include` に一致しているか | `*.csv` は `REPORT.CSV` に一致しない |

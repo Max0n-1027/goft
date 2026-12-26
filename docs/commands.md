@@ -9,7 +9,7 @@
 | `goft` | Runs every enabled job until stopped. See [Running as a service](service.md). |
 | `goft --run-once NAME` | Runs one job for one cycle and exits. Repeat the flag to run several in that order. |
 | `goft --dry-run` | Lists what would be transferred or deleted, without doing it: for the jobs named with `--run-once`, or for every enabled job |
-| `goft jobs` | Checks the configuration and lists the jobs |
+| `goft jobs [NAME...]` | Checks the configuration and lists the jobs, or shows the settings of the named ones |
 | `goft test [NAME...]` | Checks the configuration, then connects as each named job would, or as every enabled job |
 | `goft schema` | Prints the JSON Schema of the configuration |
 | `goft completion SHELL` | Prints a completion script for `bash`, `zsh`, `fish` or `powershell`. `goft completion SHELL --help` says how to load it. |
@@ -129,11 +129,68 @@ Writing is tested by creating a directory called `.goft-test-<pid>` and removing
 NAME             DIRECTION  STATE     SCHEDULE     NEXT RUN          FROM -> TO
 invoice-upload   send       enabled   5s           -                 /data/out/invoice -> sftp://invoice-sftp/upload/invoice
 report-download  recv       enabled   1m0s         -                 ftp://report-ftp/outgoing -> /data/in/report
-report-upload    send       enabled   0 2 * * 1-5  2026-12-24 02:00  /data/out/report -> sftp://report-sftp/upload/report
+report-upload    send       enabled   0 2 * * 1-5  2026-12-28 02:00  /data/out/report -> sftp://report-sftp/upload/report
 invoice-archive  send       disabled  5s           -                 /data/done/invoice -> /backup/invoice
 ```
 
 The service runs a job every `poll_interval`, or at the times its [`schedule`](schedule.md) gives. `NEXT RUN` is for the latter.
+
+### The settings of a job: `goft jobs NAME`
+
+With one or more jobs named, `goft jobs` shows the settings they run with, whether a job is enabled or not. This is `goft jobs report-upload`:
+
+```console
+jobs:
+  # /etc/goft/goft.yaml
+  # next run: 2026-12-28 02:00
+  - name: report-upload
+    direction: send
+    enabled: true                          # default
+    local:
+      path: /data/out/report
+    remote:
+      protocol: sftp
+      host: report-sftp
+      path: /upload/report
+      user: report
+      password: REDACTED
+      use_ssh_agent: true                  # default
+      insecure_skip_host_key_check: false  # default
+      use_ssh_config: true                 # default
+      connect_timeout: 30s                 # default
+      io_timeout: 5m0s                     # default
+      bandwidth_limit_mibs: 0              # default
+    recursive: false                       # default
+    include: ['*']                         # default
+    exclude: ['*.tmp', '*.part', .*]       # default
+    max_file_size_mb: 0                    # default
+    schedule: 0 2 * * 1-5
+    stable_duration: 3s                    # default
+    workers: 1                             # default
+    verify: hash                           # default
+    on_exists: skip                        # default
+    post_action: none                      # default
+    remove_empty_dirs: false               # default
+    delete_extraneous: false               # default
+    max_delete: 0                          # default
+    retry:
+      max_attempts: 3                      # default
+      interval: 2s                         # default
+      backoff: 2                           # default
+    log:
+      level: info                          # default
+      rotation: size                       # default
+      max_size_mb: 100                     # default
+      max_backups: 7                       # default
+      max_age_days: 30                     # default
+      compress: true                       # default
+```
+
+- The first line under `jobs:` is the file the job is written in. A scheduled job that is enabled has its next run below it.
+- `# default` marks a setting the file leaves out. `# --log-level` marks a level that comes from the command line.
+- A `${NAME}` is replaced by its value, and paths are absolute.
+- A password or a passphrase is shown as `REDACTED`. Everything else can be copied into a configuration as it is.
+- A setting that is neither written nor has a fixed default is not shown, such as `move_to`. Neither is what goft looks up when it connects, for instance in `~/.ssh/config`: [`goft test`](#checking-a-job-goft-test) shows that.
 
 ## Console output
 
