@@ -14,7 +14,8 @@ Usage:
 
 The commands are:
 
-	jobs                  check the configuration and list its jobs
+	jobs [job...]         check the configuration and list its jobs, or show the
+	                      settings the named ones run with
 	test [job...]         check the configuration, then connect as the jobs would
 	schema                print the JSON Schema of the configuration
 	completion <shell>    print a completion script for bash, zsh, fish or powershell

@@ -94,7 +94,7 @@ goft -c goft.yaml
 | `goft --run-once NAME` | 1つのジョブを1回だけ実行する。繰り返し指定すれば複数を実行する |
 | `goft --dry-run` | 転送・削除する対象を一覧にするだけで、実際には何もしない |
 | `goft test [NAME...]` | 設定と各ジョブの接続を確認する |
-| `goft jobs` | 設定にあるジョブの一覧を出す |
+| `goft jobs [NAME...]` | 設定にあるジョブの一覧を出す。ジョブを指定すると、その設定を出す |
 | `goft schema` | エディタで使う、設定の JSON Schema を出力する |
 | `goft completion SHELL` | bash・zsh・fish・PowerShell 用の補完スクリプトを出力する |
 | `goft version` | バージョンを表示する |

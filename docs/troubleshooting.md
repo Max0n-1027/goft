@@ -35,6 +35,8 @@ If that does not settle it, run the job with `--log-level debug` and read the [l
 
 ## A file is not transferred
 
+`goft jobs NAME` shows the settings the job runs with, the defaults included.
+
 | Check | |
 |---|---|
 | Does its name match `include`, upper and lower case included? | `*.csv` does not match `REPORT.CSV` |

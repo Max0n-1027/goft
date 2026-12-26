@@ -94,7 +94,7 @@ goft -c goft.yaml
 | `goft --run-once NAME` | Runs one job once; repeat the flag for several |
 | `goft --dry-run` | Lists what would be transferred or deleted, without doing it |
 | `goft test [NAME...]` | Checks the configuration and each job's connection |
-| `goft jobs` | Lists the configured jobs |
+| `goft jobs [NAME...]` | Lists the configured jobs, or shows the settings of the named ones |
 | `goft schema` | Prints the JSON Schema of the configuration, for an editor |
 | `goft completion SHELL` | Prints a completion script for bash, zsh, fish or PowerShell |
 | `goft version` | Prints the version |

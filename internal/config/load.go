@@ -186,6 +186,7 @@ func decodeJobs(path string, raw any) ([]*Job, error) {
 			return nil, i18n.Errorf("config %s: job %s: schedule must not be empty", path, j.Name)
 		}
 		j.SourceFile = path
+		j.written = writtenIn(section)
 		resolvePaths(&j, filepath.Dir(path))
 		jobs = append(jobs, &j)
 	}

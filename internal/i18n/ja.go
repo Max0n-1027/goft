@@ -27,12 +27,17 @@ var japanese = map[string]string{
 		"検証するのと同じスキーマです。JSON Schema に対応したエディタで使うと、設定を書きながら\n" +
 		"検証できます。出力したスキーマは、それを出力した goft と必ず一致します。\n\n" +
 		"  goft schema > goft.schema.json",
-	"List the jobs in the configuration": "設定にあるジョブを一覧表示する",
+	"List the jobs in the configuration, or show the settings of the named ones": "設定にあるジョブを一覧表示する。ジョブを指定すると、その設定を表示する",
 	"List the jobs in the configuration: each one's name, direction, whether the\n" +
 		"service runs it, how often or when it does, when the next scheduled run is, and\n" +
-		"where it moves files from and to. The configuration is checked first, as the\n" +
-		"service would check it.": "設定にあるジョブを一覧表示します。名前・方向・サービスが動かすかどうか・動かす間隔か日時・\n" +
-		"予定の次の実行・どこからどこへ転送するかを表示します。設定はサービスと同じように先に検査します。",
+		"where it moves files from and to.\n\n" +
+		"With jobs named, show every setting they run with instead, as it would be\n" +
+		"written in the configuration, the defaults included. Passwords are not shown.\n\n" +
+		"The configuration is checked first, as the service would check it.": "設定にあるジョブを一覧表示します。名前・方向・サービスが動かすかどうか・動かす間隔か日時・\n" +
+		"予定の次の実行・どこからどこへ転送するかを表示します。\n\n" +
+		"ジョブを指定すると、一覧の代わりに、そのジョブの設定を既定値も含めて、設定ファイルと\n" +
+		"同じ書き方で表示します。パスワードは表示しません。\n\n" +
+		"設定はサービスと同じように先に検査します。",
 	"Check the configuration and each job's connection without transferring anything": "転送はせずに、設定と各ジョブの接続を確認する",
 	"Check the configuration and each job's connection without transferring anything.\n\n" +
 		"Each job is checked the way it uses each side: the side it takes files from\n" +
@@ -42,14 +47,16 @@ var japanese = map[string]string{
 		"各ジョブは、それぞれの側の使い方に合わせて確認します。ファイルを取る側は読めること、\n" +
 		"置く側は書けること、削除する側も書けることが必要です。ジョブを指定しなければ有効な\n" +
 		"ジョブをすべて確認します。設定どおりに使えないジョブがあると、goft test は 2 で終了します。",
-	"NAME":       "名前",
-	"DIRECTION":  "方向",
-	"STATE":      "状態",
-	"SCHEDULE":   "間隔・予定",
-	"NEXT RUN":   "次の実行",
-	"FROM -> TO": "転送元 -> 転送先",
-	"enabled":    "有効",
-	"disabled":   "無効",
+	"NAME":         "名前",
+	"DIRECTION":    "方向",
+	"STATE":        "状態",
+	"SCHEDULE":     "間隔・予定",
+	"NEXT RUN":     "次の実行",
+	"FROM -> TO":   "転送元 -> 転送先",
+	"enabled":      "有効",
+	"disabled":     "無効",
+	"default":      "既定値",
+	"next run: %s": "次の実行: %s",
 	"Transfer files between a local directory and an FTP, FTPS, SFTP or SMB server, or another directory": "ローカルのディレクトリと FTP・FTPS・SFTP・SMB サーバー、または別のディレクトリとの間でファイルを転送する",
 	"force human readable output on stdout":                                  "人が読む形式の出力を必ず標準出力に出す",
 	"suppress human readable output on stdout":                               "人が読む形式の出力を標準出力に出さない",
